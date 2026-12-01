@@ -1,0 +1,58 @@
+# Written by `pubrules sync` from the ci block of pubrules.json. Do not edit:
+# change pubrules.json and run `pubrules sync`.
+name: ci
+
+on:
+  pull_request:
+  merge_group:
+  push: { branches: [main] }
+
+permissions:
+  contents: read
+
+# A pull request's new commit cancels its run in progress; a run on any
+# other event is never cancelled, nor replaced while it waits.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # pubrules' CI for this kind of repository: the jobs `plan` names for
+  # each event, each pubrules' own reusable workflow at the same commit,
+  # and `passed` (ci / passed), the check a ruleset requires.
+  ci:
+    uses: Sustenaut/pubrules/.github/workflows/service-ci.yml@eaed8e17d58eaa5c2f09432ec56ca2bd83376986 # v0.54.0
+    with:
+      plan: |
+        {
+          "on": {
+            "pull_request": {
+              "checks": "run",
+              "terraform": "run",
+              "tests": "run",
+              "sonar": "run"
+            },
+            "merge_group": {
+              "tested": "run",
+              "checks": "untested",
+              "terraform": "untested",
+              "tests": "untested"
+            },
+            "push": {
+              "tested": "run",
+              "checks": "untested",
+              "terraform": "untested",
+              "tests": "untested",
+              "sonar": "scan"
+            }
+          }
+        }
+      shellcheck: "with-secrets *.sh scripts/*.sh backups/pg-backup"
+      terraform-dir: "infra"
+      setup: "python3 -m venv .venv && tests/install-lock .venv/bin/pip && (cd edge-gate && npm ci --ignore-scripts)"
+      test: "(cd tests && ../.venv/bin/python -m pytest -q steps) && (cd edge-gate && npx cucumber-js)"
+    secrets: { SONAR_TOKEN: '${{ secrets.SONAR_TOKEN }}' }
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read

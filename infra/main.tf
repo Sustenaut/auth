@@ -11,7 +11,7 @@ locals {
 }
 
 module "backups" {
-  source = "github.com/Sustenaut/pubhost//terraform/backup-bucket?ref=cd88da2277ef8772744e14c38df24b350ee2cacb" # v0.2.0
+  source = "github.com/Sustenaut/pubhost//terraform/backup-bucket?ref=66eda35540c3484caa18ba55129570674fb00ad7" # v0.4.0
 
   bucket  = "${local.gcp.project}-auth-backups"
   project = local.gcp.project
