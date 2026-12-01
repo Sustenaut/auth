@@ -65,6 +65,11 @@ final class TeamAccess {
         return new ArrayList<>(out);
     }
 
+    /** The roles of a claim whose names start with the prefix; none of it without a prefix. */
+    static List<String> only(List<String> claim, String prefix) {
+        return prefix == null || prefix.isEmpty() ? List.of() : claim.stream().filter(r -> r.startsWith(prefix)).toList();
+    }
+
     /** The claim of this person on this client, as it stands. */
     static List<String> claimOf(ClientModel client, UserModel user) {
         RoleModel controller = client.getRealm().getRole(CONTROLLER);

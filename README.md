@@ -61,7 +61,7 @@ clients' redirect URIs), so run it in one checkout at a time.
 | `realm/family.json` | The family realm: invite only, an emailed link and code (or a passkey), 30-day remembered sessions, domain registration by DNS (allowed domains, re-check interval, alert address, DNSSEC trust anchors), the device-flow client `app-registration`, client registration policies, SMTP through mailbox.org, account console off. No app clients of its own: domains register theirs. |
 | `invite-family.sh` | Admin fallback: invites someone to the family realm directly, in neutral words (domains invite their own people). |
 | `remove-family.sh` | Admin fallback: takes a domain's mark off someone (switching the account off if none is left), or deletes the account outright (domains remove their own people). |
-| `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller`, the client `team-access` and admin events for the access page. |
+| `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller`, the client `team-access` and admin events for the access page; the client `storage-cli` ([below](#a-token-for-storage-from-your-own-machine)). |
 | `import-team-access.sh` | One time: everyone in `var.team` gets every service role, the controller (`ACCESS_CONTROLLER`) gets `controller` ([below](#the-access-page-who-may-use-which-service)). |
 | `invite-team.sh` | Until the consumer repositories have switched to the access page, then retired: brings the team realm in line with Terraform's `var.team`: accounts and invitations for new addresses, disabled (and signed out) for removed ones, plus the registrant (`var.team_registrant`). |
 | `admin-api.sh` | Sourced by the invite and import scripts and `remove-family.sh`: the admin client's token, and the admin tunnel to the live server only when `KEYCLOAK_ADMIN_URL` is unset and `SUSTENAUT_SERVER=sustenaut` is set (a given address that does not answer is an error; so a local run or a proof never reaches production). |
@@ -654,6 +654,23 @@ pushed and no restarts.
   admin API's (the console, the import) say "an admin".
 - **Every change** is a POST with a token tied to the user session and, as browsers send it, an `Origin`
   of this server. Without them, 403 and nothing changed.
+
+### A token for storage, from your own machine
+
+`storage-cli` (`realm/team.json`) signs a person in on their own machine for
+storage.sustenaut.eu, in place of a GitHub token: the code flow with PKCE, back to
+`http://127.0.0.1:<any port>/callback`, or the device flow where there is no browser. It has no
+secret and no other grant. Its access token is for the audience `storage.sustenaut.eu` alone, lasts
+five minutes, and carries the person's verified email and, in `access`, their `storage-*` roles on
+sustenaut.eu's client and nothing else (a controller's: all of them, not the word `controller`). With
+the scope `offline_access` it can be refreshed for at most a day after signing in; the realm's offline
+sessions are capped at a day, and no other client may ask for one. So a browser's own sessions stay as
+short as they were. A role taken away is gone at the next refresh, and "Remove from all" ends these
+sessions with the rest.
+
+The roles are `storage-corpus` and `storage-documents`: a controller declares them once on the access
+page and ticks them like any other. A domain's own client can't have a mapper that names another
+domain (`FamilyClientRules`), and its setting would not be read (`AccessClaimMapper`).
 
 ### Checking access on each request
 

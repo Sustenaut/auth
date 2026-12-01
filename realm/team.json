@@ -40,6 +40,9 @@
     "sustenaut.appRegistration.dnsServer": "$(env:TEAM_REGISTRATION_DNS:-)",
     "sustenaut.appRegistration.trustAnchors": "$(env:TEAM_DNSSEC_TRUST_ANCHORS:-)"
   },
+  "offlineSessionIdleTimeout": 86400,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 86400,
   "actionTokenGeneratedByAdminLifespan": 604800,
   "webAuthnPolicyPasswordlessRpEntityName": "Sustenaut team",
   "webAuthnPolicyPasswordlessSignatureAlgorithms": [
@@ -274,6 +277,67 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "+"
       }
+    },
+    {
+      "clientId": "storage-cli",
+      "name": "Uploading to storage from your own machine",
+      "description": "Public client a person signs in with on their machine (code flow with PKCE to a loopback address, or the device flow) for a token for storage.sustenaut.eu, good for five minutes, refreshed for at most a day. Its access claim holds their storage-* roles alone. No other grant.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "http://127.0.0.1/callback"
+      ],
+      "webOrigins": [],
+      "defaultClientScopes": [
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "offline_access"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "true",
+        "oauth2.device.code.lifespan": "600",
+        "oauth2.device.polling.interval": "5",
+        "access.token.lifespan": "300",
+        "client.offline.session.idle.timeout": "86400",
+        "client.offline.session.max.lifespan": "86400"
+      },
+      "protocolMappers": [
+        {
+          "name": "storage audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "storage.sustenaut.eu",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "access",
+          "protocol": "openid-connect",
+          "protocolMapper": "sustenaut-access",
+          "consentRequired": false,
+          "config": {
+            "access.domain": "sustenaut.eu",
+            "access.prefix": "storage-",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "account",

@@ -34,6 +34,9 @@ In the order the service goes live:
    the client itself reading its hash, Keycloak down), the Worker gate (edge-gate/gate.js under
    wrangler dev: sign-in, the role, a forged cookie, a change and a removal at the next request,
    Keycloak down), a new registration and the realm job keeping it all.
+7. A token for storage from a person's own machine (the client storage-cli): its audience, five
+   minutes, the access claim's storage roles alone, a day's session, roles and accounts taken away,
+   and what it refuses.
 
   uv run dev/prove_team.py     # stack must be up: podman compose up -d (podman, for oauth2-proxy)
 """
@@ -1191,6 +1194,120 @@ def what_survives(api: httpx.Client, browser, d_page) -> None:
           and "first-site" in d_page.locator("#access-table thead").inner_text())
 
 
+STORAGE_CLIENT = "storage-cli"
+STORAGE_CALLBACK = "http://127.0.0.1:8897/callback"  # nothing listens: the address is enough
+
+
+class StorageSignIn(Opportunity):
+    """The storage command's side of the code flow: a loopback address on any port, PKCE, no secret."""
+
+    def _seen(self, request):
+        if request.url.startswith(STORAGE_CALLBACK) and urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get("state") == [self.state]:
+            self.landed = request.url
+
+    def start(self, page, redirect: str = STORAGE_CALLBACK) -> None:
+        self.landed = None
+        self.state = secrets.token_urlsafe(8)
+        self.verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
+        page.goto(f"{REALM}/protocol/openid-connect/auth?" + urllib.parse.urlencode({
+            "client_id": STORAGE_CLIENT, "response_type": "code", "scope": "openid email offline_access",
+            "redirect_uri": redirect, "state": self.state, "code_challenge": challenge, "code_challenge_method": "S256"}))
+
+    def tokens(self, page, wait: float = 20) -> dict | None:
+        for _ in range(int(wait * 4)):
+            if self.landed:
+                break
+            page.wait_for_timeout(250)
+        if not self.landed:
+            return None
+        code = urllib.parse.parse_qs(urllib.parse.urlparse(self.landed).query)["code"][0]
+        return httpx.post(f"{REALM}/protocol/openid-connect/token", data={
+            "grant_type": "authorization_code", "code": code, "redirect_uri": STORAGE_CALLBACK,
+            "client_id": STORAGE_CLIENT, "code_verifier": self.verifier}).raise_for_status().json()
+
+
+def storage_tokens(browser, email: str) -> dict:
+    """What someone signing in for storage on their machine gets, in a browser of its own."""
+    context = browser.new_context()
+    site, page = StorageSignIn(context), context.new_page()
+    site.start(page)
+    code_in(page, email)
+    return site.tokens(page) or {}
+
+
+def storage_refreshed(tokens: dict) -> httpx.Response:
+    return httpx.post(f"{REALM}/protocol/openid-connect/token", data={
+        "grant_type": "refresh_token", "client_id": STORAGE_CLIENT, "refresh_token": tokens.get("refresh_token", "")})
+
+
+def storage_sign_in(api: httpx.Client, browser) -> None:
+    """A token for storage.sustenaut.eu, for a person at their own machine (the client storage-cli)."""
+    invite_team(ANNA, BOB, CONTROLLER)
+    held = pf.client_rep(api, DOMAIN)["id"]
+    for name in ("storage-corpus", "storage-documents"):
+        api.post(f"/clients/{held}/roles", json={"name": name}).raise_for_status()
+    corpus = api.get(f"/clients/{held}/roles/storage-corpus").json()
+    opportunity = api.get(f"/clients/{held}/roles/opportunity").json()
+    bob = user(api, BOB)
+    api.post(f"/users/{bob['id']}/role-mappings/clients/{held}", json=[corpus, opportunity]).raise_for_status()
+
+    tokens = storage_tokens(browser, BOB)
+    claims = jwt_claims(tokens["access_token"]) if tokens else {}
+    audience = claims.get("aud") if isinstance(claims.get("aud"), list) else [claims.get("aud")]
+    check("storage-cli: the access token is for storage.sustenaut.eu and no other service, from this client, "
+          "with a verified email, for five minutes",
+          audience == ["storage.sustenaut.eu"] and claims.get("azp") == STORAGE_CLIENT and claims.get("iss") == REALM
+          and claims.get("email") == BOB and claims.get("email_verified") is True
+          and claims.get("exp", 0) - claims.get("iat", 0) == 300,
+          json.dumps({k: claims.get(k) for k in ("aud", "azp", "iss", "email", "email_verified", "iat", "exp")}))
+    check("...its access claim: the storage roles they hold, none of their other roles",
+          claims.get("access") == ["storage-corpus"], json.dumps(claims.get("access")))
+    check("...the session lasts at most a day", 0 < tokens.get("refresh_expires_in", 0) <= 86400,
+          str(tokens.get("refresh_expires_in")))
+    again = storage_refreshed(tokens)
+    check("...refreshed without signing in again", again.status_code == 200
+          and jwt_claims(again.json()["access_token"]).get("access") == ["storage-corpus"], again.text[:160])
+    api.request("DELETE", f"/users/{bob['id']}/role-mappings/clients/{held}", json=[corpus]).raise_for_status()
+    after = storage_refreshed(tokens)
+    check("...a role taken away is gone at the next refresh", after.status_code == 200
+          and jwt_claims(after.json()["access_token"]).get("access") == [], after.text[:160])
+
+    d_tokens = storage_tokens(browser, CONTROLLER)
+    d_claims = jwt_claims(d_tokens["access_token"]) if d_tokens else {}
+    check("...a controller's: every storage role, and not the word controller",
+          d_claims.get("access") == ["storage-corpus", "storage-documents"], json.dumps(d_claims.get("access")))
+
+    site_context = browser.new_context()
+    site, site_page = Opportunity(site_context), site_context.new_page()
+    site.start(site_page)
+    code_in(site_page, BOB)
+    site_claims = jwt_claims((site.tokens(site_page) or {"access_token": "..e30"})["access_token"])
+    site_audience = site_claims.get("aud") if isinstance(site_claims.get("aud"), list) else [site_claims.get("aud")]
+    check("a site's token is not for storage", bool(site_claims.get("azp")) and "storage.sustenaut.eu" not in site_audience,
+          json.dumps(site_claims.get("aud")))
+
+    ask = {"client_id": STORAGE_CLIENT, "response_type": "code", "scope": "openid", "state": "x"}
+    endpoint = f"{REALM}/protocol/openid-connect/auth"
+    elsewhere = httpx.get(endpoint, params={**ask, "redirect_uri": "https://evil.example/callback",
+                                            "code_challenge": "x" * 43, "code_challenge_method": "S256"})
+    other_path = httpx.get(endpoint, params={**ask, "redirect_uri": "http://127.0.0.1:8897/elsewhere",
+                                             "code_challenge": "x" * 43, "code_challenge_method": "S256"})
+    check("...it answers only to /callback on the machine itself", elsewhere.status_code == 400 and other_path.status_code == 400,
+          f"{elsewhere.status_code} {other_path.status_code}")
+    no_pkce = httpx.get(endpoint, params={**ask, "redirect_uri": STORAGE_CALLBACK})
+    check("...and not without PKCE", no_pkce.status_code == 302 and "error=invalid_request" in no_pkce.headers.get("location", ""),
+          f"{no_pkce.status_code} {no_pkce.headers.get('location', '')[:120]}")
+    password = httpx.post(f"{REALM}/protocol/openid-connect/token", data={
+        "grant_type": "password", "client_id": STORAGE_CLIENT, "username": BOB, "password": "x"})
+    check("...and has no password grant", password.status_code in (400, 401), str(password.status_code))
+
+    api.put(f"/users/{bob['id']}", json={**user(api, BOB), "enabled": False}).raise_for_status()
+    gone = storage_refreshed(tokens)
+    check("...an account switched off gets nothing more", gone.status_code == 400, gone.text[:120])
+    api.put(f"/users/{bob['id']}", json={**user(api, BOB), "enabled": True}).raise_for_status()
+
+
 def removal(api: httpx.Client, browser, anna_phone) -> None:
     context, site, page = anna_phone
     site.start(page)  # anna still has a Keycloak session here: straight through
@@ -1263,6 +1380,8 @@ def main() -> int:
         the_hash(admin(), browser, d_page)
         the_gate(admin(), browser, d_page)
         what_survives(admin(), browser, d_page)
+        # 7. A person's token for storage, from their own machine.
+        storage_sign_in(admin(), browser)
         browser.close()
 
     api = admin()
