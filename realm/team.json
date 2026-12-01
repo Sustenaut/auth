@@ -281,7 +281,7 @@
     {
       "clientId": "storage-cli",
       "name": "Uploading to storage from your own machine",
-      "description": "Public client a person signs in with on their machine (code flow with PKCE to a loopback address, or the device flow) for a token for storage.sustenaut.eu, good for five minutes, refreshed for at most a day. Its access claim holds their storage-* roles alone. No other grant.",
+      "description": "Signs a person in on their machine (code flow with PKCE to a loopback address, or the device flow) for a five-minute token for storage.sustenaut.eu, refreshed for at most a day. No other grant.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
