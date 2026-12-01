@@ -8,3 +8,4 @@ edge-gate/node_modules/
 
 # The local environment, a directory or a link (pubrel prepare links it into its worktree).
 .venv
+__pycache__/
