@@ -79,7 +79,8 @@ public class FamilyClientRules extends AbstractClientRegistrationPolicyFactory i
         require(!Boolean.TRUE.equals(c.isFullScopeAllowed()), "full scope is not allowed");
         boolean accessClaim = current.getRealm() != null && TeamAccess.enabled(current.getRealm());
         require(c.getProtocolMappers() == null || c.getProtocolMappers().stream()
-                .allMatch(m -> accessClaim && AccessClaimMapper.PROVIDER_ID.equals(m.getProtocolMapper())),
+                .allMatch(m -> accessClaim && AccessClaimMapper.PROVIDER_ID.equals(m.getProtocolMapper())
+                        && (m.getConfig() == null || !m.getConfig().containsKey(AccessClaimMapper.FROM))),
                 "protocol mappers are not allowed");
 
         Map<String, String> attributes = c.getAttributes() == null ? Map.of() : c.getAttributes();

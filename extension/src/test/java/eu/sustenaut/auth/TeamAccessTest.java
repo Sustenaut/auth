@@ -23,6 +23,15 @@ class TeamAccessTest {
     }
 
     @Test
+    void onlyTheRolesOfAPrefix() {
+        assertEquals(List.of("storage-corpus"),
+                TeamAccess.only(List.of("controller", "opportunity", "storage-corpus"), "storage-"));
+        assertEquals(List.of(), TeamAccess.only(List.of("controller", "opportunity", "storage"), "storage-"));
+        assertEquals(List.of(), TeamAccess.only(List.of("storage-corpus"), null));
+        assertEquals(List.of(), TeamAccess.only(List.of("storage-corpus"), ""));
+    }
+
+    @Test
     void theStateHash() {
         List<String> state = List.of(TeamAccess.stateLine("a", true, 0, List.of("opportunity")),
                 TeamAccess.stateLine("b", false, 7, List.of()));
