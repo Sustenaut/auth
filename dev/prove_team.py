@@ -1243,13 +1243,13 @@ def storage_refreshed(tokens: dict) -> httpx.Response:
 
 def storage_sign_in(api: httpx.Client, browser) -> None:
     """A token for storage.sustenaut.eu, for a person at their own machine (the client storage-cli)."""
-    invite_team(ANNA, BOB, CONTROLLER)
     held = pf.client_rep(api, DOMAIN)["id"]
     for name in ("storage-corpus", "storage-documents"):
         api.post(f"/clients/{held}/roles", json={"name": name}).raise_for_status()
     corpus = api.get(f"/clients/{held}/roles/storage-corpus").json()
     opportunity = api.get(f"/clients/{held}/roles/opportunity").json()
     bob = user(api, BOB)
+    api.put(f"/users/{bob['id']}", json={**bob, "enabled": True}).raise_for_status()
     api.post(f"/users/{bob['id']}/role-mappings/clients/{held}", json=[corpus, opportunity]).raise_for_status()
 
     tokens = storage_tokens(browser, BOB)
@@ -1306,6 +1306,8 @@ def storage_sign_in(api: httpx.Client, browser) -> None:
     gone = storage_refreshed(tokens)
     check("...an account switched off gets nothing more", gone.status_code == 400, gone.text[:120])
     api.put(f"/users/{bob['id']}", json={**user(api, BOB), "enabled": True}).raise_for_status()
+    for name in ("storage-corpus", "storage-documents"):
+        api.delete(f"/clients/{held}/roles/{name}").raise_for_status()
 
 
 def removal(api: httpx.Client, browser, anna_phone) -> None:
@@ -1379,9 +1381,9 @@ def main() -> int:
         by_role(admin(), browser, d_context, d_page)
         the_hash(admin(), browser, d_page)
         the_gate(admin(), browser, d_page)
-        what_survives(admin(), browser, d_page)
-        # 7. A person's token for storage, from their own machine.
+        # 7. A person's token for storage, from their own machine (while the domain has its client).
         storage_sign_in(admin(), browser)
+        what_survives(admin(), browser, d_page)
         browser.close()
 
     api = admin()
