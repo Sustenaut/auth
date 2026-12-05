@@ -13,7 +13,7 @@ class PermissionSetsTest {
         assertArrayEquals(new String[] {"See release.sustenaut.eu, the repo and release overview", "registration"},
                 PermissionSets.STARTERS.get("release"));
         assertArrayEquals(new String[] {"Sign off docs on the engine's approvals page", "page"},
-                PermissionSets.STARTERS.get("docs-reviewers"));
+                PermissionSets.STARTERS.get("doc-reviewers"));
         assertFalse(PermissionSets.STARTERS.containsKey("_comment"));
     }
 }

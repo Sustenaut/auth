@@ -188,7 +188,7 @@ Feature: Team access by permission sets
   # The one-time move on start
 
   Scenario: On start, direct grants move into sets and nobody's access changes
-    Given the team realm starts clean, with the permissions "opportunity, release, plan, docs-reviewers"
+    Given the team realm starts clean, with the permissions "opportunity, release, plan, doc-reviewers"
     And "anna" holds "opportunity, release" directly
     And "bob" holds "plan" directly
     And "anna" and the controller have signed in to sustenaut.eu
@@ -197,9 +197,9 @@ Feature: Team access by permission sets
     Then the set "opportunity" holds "opportunity" with "anna"
     And the set "release" holds "release" with "anna"
     And the set "plan" holds "plan" with "bob"
-    And the set "docs-reviewers" holds "docs-reviewers" with nobody
+    And the set "doc-reviewers" holds "doc-reviewers" with nobody
     And the set "release" is described "See release.sustenaut.eu, the repo and release overview"
-    And the permission "docs-reviewers" is described "Sign off docs on the engine's approvals page" from "by hand"
+    And the permission "doc-reviewers" is described "Sign off docs on the engine's approvals page" from "by hand"
     And nobody holds anything directly
     And the access hash and claims are as noted
     And the history of "anna" says "joined the set release (moved from a direct grant)"
@@ -244,7 +244,7 @@ Feature: Team access by permission sets
   # The read-only preview of the move, run against the live realm before the release
 
   Scenario: The preview says beforehand what the move then does, and changes nothing
-    Given the team realm starts clean, with the permissions "opportunity, release, plan, docs-reviewers"
+    Given the team realm starts clean, with the permissions "opportunity, release, plan, doc-reviewers"
     And an empty set "plan"
     And "anna" holds "opportunity, release" directly
     And "bob" holds "plan" directly
@@ -255,6 +255,8 @@ Feature: Team access by permission sets
     And the preview prints "drop anna.team@example.org's direct grant of sustenaut.eu/release"
     And the preview prints "ODD: the empty set plan is there already: it takes sustenaut.eu/plan and waits (amber)"
     And the preview prints "ODD: the group plan is there already"
+    And the preview prints "source of sustenaut.eu/doc-reviewers: page"
+    And the preview prints "make the set doc-reviewers: "Sign off docs on the engine's approvals page""
     When Keycloak starts again
     Then the realm is as the preview said
 

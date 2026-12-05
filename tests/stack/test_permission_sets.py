@@ -233,7 +233,7 @@ def clean(api, controller, permissions):
     for role in names(permissions):
         api.post(f"/clients/{cid}/roles", json={"name": role}).raise_for_status()
         rep = api.get(f"/clients/{cid}/roles/{role}").json()
-        if role != "docs-reviewers":  # the move gives it its source
+        if role != "doc-reviewers":  # the move gives it its source
             rep["attributes"] = {SOURCE: ["registration"]}
             api.put(f"/clients/{cid}/roles/{role}", json=rep).raise_for_status()
     for person, active in (("anna", True), ("bob", True), ("carl", False)):

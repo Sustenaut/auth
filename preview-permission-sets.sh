@@ -21,6 +21,9 @@ realm_name=${ACCESS_REALM:-team}
 . "$root/admin-api.sh"
 realm="$admin/admin/realms/$realm_name"
 
+# The snapshot's own clean-up runs in a subshell: admin-api.sh's EXIT trap (it closes the admin
+# tunnel to the server) must stay this shell's.
+(
 snap=$(mktemp -d)
 trap 'rm -rf "$snap"' EXIT
 api "$realm" > "$snap/realm.json"
@@ -71,3 +74,4 @@ jq -n --slurpfile realm "$snap/realm.json" --slurpfile clients "$snap/clients.js
   --argjson users "$(jq -s '.' /dev/null "$snap"/user-*.json)" \
   '{realm: $realm[0], clients: $clients[0], top: $top[0], groups: $groups, users: $users}' |
   python3 -I "$root/scripts/permission_sets_preview.py"
+)
