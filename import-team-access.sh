@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # One time, when the access page (/realms/team/access, README) replaces Terraform's var.team as
-# the list of who may use which team service. Everyone in var.team gets every current service
-# role and the controller (ACCESS_CONTROLLER) gets controller, so nobody loses anything on the day and the page has someone
+# the list of who may use which team service. Everyone in var.team joins every current service
+# role's permission set and the controller (ACCESS_CONTROLLER) gets controller, so nobody loses anything on the day and the page has someone
 # who can open it. After this the page is the list.
 #
 # - The roles: TEAM_SERVICE_ROLES (spaces between; default below) are declared on the domain's
 #   client; before it registers they wait on a switched-off placeholder a registration takes over.
-#   Every role the client then holds, the site's own included, goes to everyone in the list.
+#   Every role the client then holds, the site's own included, is in the permission set of its name
+#   (a top-level group, made if missing), and everyone in the list joins each of those sets.
 # - A member or controller without an account gets one and the invitation; a switched-off account
 #   is left off (and said so). The registrant (var.team_registrant) gets no service role.
-# - Running it again adds nothing new, but gives back what the page has taken from someone in the
-#   list: it is for the first day, not for later.
+# - Running it again adds nothing new, but puts back in a set someone the page has taken out of it:
+#   it is for the first day, not for later.
 #
 #   SUSTENAUT_SERVER=sustenaut ./with-secrets ./import-team-access.sh
 #
@@ -77,6 +78,23 @@ for name in $declared; do
 done
 roles=$(api "$realm/clients/$cid/roles")
 
+# Each role's permission set: the top-level group of its name, holding it (PermissionSets).
+sets=()
+while read -r name; do
+  gid=$(api "$realm/groups?search=$(uri "$name")&exact=true&briefRepresentation=true" |
+    jq -r --arg n "$name" 'first(.[] | select(.name == $n) | .id) // empty')
+  if [[ -z "$gid" ]]; then
+    jq -n --arg n "$name" '{name: $n, attributes: {description: [""], "sustenaut.access.waiting": ["true"]}}' |
+      api -X POST --data @- "$realm/groups"
+    gid=$(api "$realm/groups?search=$(uri "$name")&exact=true&briefRepresentation=true" |
+      jq -r --arg n "$name" 'first(.[] | select(.name == $n) | .id)')
+    echo "Made the permission set $name."
+  fi
+  jq -c --arg n "$name" '[.[] | select(.name == $n)]' <<<"$roles" |
+    api -X POST --data @- "$realm/groups/$gid/role-mappings/clients/$cid"
+  sets+=("$gid")
+done < <(jq -r '.[].name' <<<"$roles")
+
 # The account of an address (made and invited if there is none); its id, or nothing if it is off.
 account() {
   local user id
@@ -108,8 +126,16 @@ for email in $members; do
   fi
   id=$(account "$email")
   [[ -n "$id" ]] || continue
-  api -X POST --data "$roles" "$realm/users/$id/role-mappings/clients/$cid"
+  for gid in "${sets[@]}"; do
+    api -X PUT "$realm/users/$id/groups/$gid"
+  done
   count=$((count + 1))
+done
+
+# The sets have people now: no longer waiting, so one emptied later shows red, not amber.
+for gid in "${sets[@]}"; do
+  api "$realm/groups/$gid" | jq -c 'del(.attributes["sustenaut.access.waiting"])' |
+    api -X PUT --data @- "$realm/groups/$gid"
 done
 
 id=$(account "$controller")
@@ -118,4 +144,4 @@ if [[ -z "$id" ]]; then
   exit 1
 fi
 jq -c '[.]' <<<"$role" | api -X POST --data @- "$realm/users/$id/role-mappings/realm"
-echo "$controller holds controller; $count people hold every service role of $domain: $(jq -r '[.[].name] | sort | join(", ")' <<<"$roles")."
+echo "$controller holds controller; $count people are in every permission set of $domain: $(jq -r '[.[].name] | sort | join(", ")' <<<"$roles")."

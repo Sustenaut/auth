@@ -27,7 +27,8 @@ In the order the service goes live:
    import-team-access.sh before sustenaut.eu has registered (roles waiting on a placeholder the
    registration takes over), sites declaring roles with register-app.py --role, the access claim
    (that client's roles; a controller all of them and "controller"), the page at /realms/team/access
-   (a controller only; members and the registrant refused; CSRF), ticks and "Remove from all"
+   (a controller only; members and the registrant refused; CSRF), its three tabs, people joining and
+   leaving permission sets (tests/features/permission-sets.feature has the sets' rules), "Remove person"
    (sessions end, switched off, kept and restored, deleted after 30 days), invitations from the
    page, history, oauth2-proxy admitting by role, access_check.py and the hash it compares
    (a change by any route seen at the next request, an unchanged hash asking userinfo nothing, only
@@ -96,6 +97,7 @@ GATE = f"http://localhost:{GATE_PORT}"
 GATE_DIR = HERE / "edge-gate"
 WRANGLER = "wrangler@4.156.0"
 ERIN = "erin.team@example.org"
+KEEPER = "keeper.team@example.org"  # in every set, so taking someone else out is never refused as its last person
 CLIENT: dict = {}
 
 
@@ -127,9 +129,19 @@ def import_access(*members: str) -> subprocess.CompletedProcess:
 
 
 def roles_of(api: httpx.Client, email: str) -> set[str]:
-    """The roles a person holds directly on sustenaut.eu's client."""
-    mappings = api.get(f"/users/{user(api, email)['id']}/role-mappings").json()
-    return {r["name"] for r in mappings.get("clientMappings", {}).get(DOMAIN, {}).get("mappings", [])}
+    """The roles a person holds on sustenaut.eu's client: directly or through a permission set."""
+    rep = pf.client_rep(api, DOMAIN)
+    if not rep:
+        return set()
+    return {r["name"] for r in api.get(f"/users/{user(api, email)['id']}/role-mappings/clients/{rep['id']}/composite").json()}
+
+
+def sets_of(api: httpx.Client, email: str) -> set[str]:
+    return {g["name"] for g in api.get(f"/users/{user(api, email)['id']}/groups").json()}
+
+
+def set_id(api: httpx.Client, name: str) -> str:
+    return next(g["id"] for g in api.get("/groups", params={"max": 1000}).json() if g["name"] == name)
 
 
 def code_in(page, email: str) -> bool:
@@ -182,9 +194,10 @@ def declared_first(api: httpx.Client) -> None:
           and rep.get("attributes", {}).get("sustenaut.app.state") == "declared"
           and {r["name"] for r in api.get(f"/clients/{rep.get('id')}/roles").json()} == SERVICE_ROLES,
           (run.stdout + run.stderr).strip().replace("\n", " | ")[:300])
-    check("...everyone in the list holds every role, and the registrant none",
+    check("...everyone in the list is in every role's permission set (one per role, of its name), and the registrant in none",
           roles_of(api, ANNA) == SERVICE_ROLES and roles_of(api, BOB) == SERVICE_ROLES
-          and roles_of(api, REGISTRANT) == set())
+          and sets_of(api, ANNA) == SERVICE_ROLES and roles_of(api, REGISTRANT) == set()
+          and sets_of(api, REGISTRANT) == set())
     controller = user(api, CONTROLLER)
     realm_roles = {r["name"] for r in api.get(f"/users/{controller.get('id')}/role-mappings/realm").json()}
     check("...the controller has an account, an invitation and controller", "controller" in realm_roles
@@ -226,8 +239,10 @@ def registration(api: httpx.Client, browser) -> None:
           rep.get("enabled") is True and rep.get("attributes", {}).get("sustenaut.app.state") == "active"
           and {r["name"] for r in api.get(f"/clients/{rep.get('id')}/roles").json()} == SERVICE_ROLES | {"opportunity:site"}
           and [m["protocolMapper"] for m in rep.get("protocolMappers", [])] == ["sustenaut-access"])
-    check("...and who holds them: anna and bob still hold every role they were given",
-          roles_of(api, ANNA) == SERVICE_ROLES and roles_of(api, BOB) == SERVICE_ROLES)
+    check("...and who holds them: anna and bob still hold every role, through the same sets",
+          roles_of(api, ANNA) == SERVICE_ROLES and roles_of(api, BOB) == SERVICE_ROLES and sets_of(api, ANNA) == SERVICE_ROLES)
+    check("...a role the registration declared joined a set of its name, made for it",
+          {g["name"] for g in api.get("/groups").json()} == SERVICE_ROLES | {"opportunity:site"})
     check("the state directory is private (0700, client.json 0600)",
           (state.stat().st_mode & 0o777) == 0o700 and ((state / "client.json").stat().st_mode & 0o777) == 0o600)
     code, more = register(browser, state, "https://plan.sustenaut.eu/oauth2/callback", ("plan", "plan:editor"))
@@ -563,7 +578,7 @@ def page_as(browser, email: str):
     page.wait_for_selector("input[name=username]")
     assert answer is not None
     code_in(page, email)
-    page.wait_for_url(f"{ACCESS}*", timeout=20000)
+    page.wait_for_url(f"{ACCESS}**", timeout=20000)
     page.wait_for_load_state()
     return context, page
 
@@ -580,11 +595,18 @@ def row(email: str) -> str:
 
 
 def action_button(email: str, action: str) -> str:
-    return f'tr[data-history="{email}"] button[data-action="{action}"]'
+    return f'{row(email)} button[data-action="{action}"]'
 
 
-def role_button(email: str, role: str) -> str:
-    return f'{row(email)} button[data-role="{role}"]'
+def toggle(page, email: str, name: str) -> str:
+    """On the users tab: takes the person out of the set if they are in it, else adds them; what the page says."""
+    if not page.url.split("?")[0].endswith("/users"):
+        page.goto(f"{ACCESS}/users")
+    chip = f'{row(email)} span[data-set="{name}"] button[data-action="leave"]'
+    if page.locator(chip).count():
+        return act(page, chip)
+    page.select_option(f"{row(email)} select[name=set]", label=name)
+    return act(page, f'{row(email)} button[data-action="join"]')
 
 
 def the_claim(api: httpx.Client, browser) -> tuple:
@@ -639,17 +661,23 @@ def the_page(api: httpx.Client, browser, anna_phone) -> tuple:
           httpx.get(f"{KC}/realms/family/access").status_code == 404 and httpx.get(f"{KC}/realms/sustenaut/access").status_code == 404)
     d_page.screenshot(path=OUT / "5-access-page.png", full_page=True)
     no_password_field(d_page, "access page")
-    head = d_page.locator("#access-table thead").inner_text()
-    check("a controller sees the table: people by service roles, status per person, in the team theme",
-          all(r in head for r in SERVICE_ROLES) and d_page.locator(row(ANNA)).count() == 1
+    chips = d_page.locator(f"{row(ANNA)} span.access-chip[data-set]")
+    shown = {chips.nth(i).get_attribute("data-set") for i in range(chips.count())}
+    check("a controller sees the users tab: one row per person, status, their permission sets as chips, in the team theme",
+          d_page.get_attribute("#access-tab-users", "aria-current") == "page" and shown == SERVICE_ROLES
           and d_page.locator(row(ANNA)).get_attribute("data-status") == "active"
-          and "sustenaut.css" in d_page.content(), head.replace("\n", " ")[:160])
-    check("the registrant is listed apart, with no ticks", d_page.locator(row(REGISTRANT)).count() == 0
+          and d_page.locator(f'{row(CONTROLLER)} [data-badge="controller"]').count() == 1
+          and "sustenaut.css" in d_page.content(), str(sorted(shown)))
+    tabs = {t: d_context.request.get(f"{ACCESS}/{t}") for t in ("permissions", "sets")}
+    check("...the permissions and sets tabs have addresses of their own",
+          all(a.status == 200 for a in tabs.values()) and 'id="access-permissions"' in tabs["permissions"].text()
+          and 'id="access-sets"' in tabs["sets"].text())
+    check("the registrant is listed apart, in no set", d_page.locator(row(REGISTRANT)).count() == 0
           and REGISTRANT in d_page.inner_text("#access-registrants"))
-    check("a page signed out has no table", "access-table" not in anon.text)
+    check("a page signed out has no table", "access-users" not in anon.text)
     csrf = d_page.get_attribute("#access-invite input[name=csrf]", "value")
     anna = user(api, ANNA)
-    grant_form = {"csrf": csrf, "user": anna["id"], "role": "sustenaut.eu/opportunity:site"}
+    grant_form = {"csrf": csrf, "user": anna["id"], "set": set_id(api, "opportunity:site")}
 
     b_answer = b_context.new_page()
     response = b_answer.goto(ACCESS)  # bob's session, from signing in to the site
@@ -657,20 +685,20 @@ def the_page(api: httpx.Client, browser, anna_phone) -> tuple:
           response.status == 403 and b_answer.locator("#access-refused").count() == 1 and ANNA not in b_answer.content())
     b_answer.screenshot(path=OUT / "6-access-refused.png")
     no_password_field(b_answer, "access refusal")
-    forged = b_context.request.post(f"{ACCESS}/grant", form=grant_form, max_redirects=0)
+    forged = b_context.request.post(f"{ACCESS}/join", form=grant_form, max_redirects=0)
     check("a member's change is refused (403), even with a controller's token", forged.status == 403
           and "opportunity:site" not in roles_of(api, ANNA))
     r_context, r_page = page_as(browser, REGISTRANT)
     check("the registrant is refused the page too", r_page.locator("#access-refused").count() == 1)
     r_context.close()
-    signed_out = httpx.post(f"{ACCESS}/grant", data=grant_form)
+    signed_out = httpx.post(f"{ACCESS}/join", data=grant_form)
     check("a change without a session goes to the sign-in and changes nothing",
           signed_out.status_code == 303 and "opportunity:site" not in roles_of(api, ANNA))
 
     # CSRF: this session's token, and this server's origin.
-    no_token = d_context.request.post(f"{ACCESS}/grant", form={k: v for k, v in grant_form.items() if k != "csrf"}, max_redirects=0)
-    wrong_token = d_context.request.post(f"{ACCESS}/grant", form={**grant_form, "csrf": "0" * 64}, max_redirects=0)
-    other_origin = d_context.request.post(f"{ACCESS}/grant", form=grant_form, max_redirects=0,
+    no_token = d_context.request.post(f"{ACCESS}/join", form={k: v for k, v in grant_form.items() if k != "csrf"}, max_redirects=0)
+    wrong_token = d_context.request.post(f"{ACCESS}/join", form={**grant_form, "csrf": "0" * 64}, max_redirects=0)
+    other_origin = d_context.request.post(f"{ACCESS}/join", form=grant_form, max_redirects=0,
                                           headers={"Origin": "https://evil.example"})
     check("CSRF: a controller's change without the token, with another token, or from another origin is refused",
           no_token.status == 403 and wrong_token.status == 403 and other_origin.status == 403
@@ -679,61 +707,71 @@ def the_page(api: httpx.Client, browser, anna_phone) -> tuple:
     check("the page is not cached, and frames are refused", "no-store" in answer.headers.get("cache-control", "")
           and "frame-ancestors" in answer.headers.get("content-security-policy", ""))
 
-    # Grant and revoke: one service, nothing else.
-    done = act(d_page, role_button(ANNA, "release"))
-    check("taking one service away takes only that role", roles_of(api, ANNA) == SERVICE_ROLES - {"release"}, done)
+    # Sets: leaving one takes only what it gives; nothing is granted directly any more.
+    old_grant = d_context.request.post(f"{ACCESS}/grant", form={**grant_form, "role": "sustenaut.eu/release"}, max_redirects=0)
+    check("the page no longer grants a role directly: no such change", old_grant.status in (404, 405), str(old_grant.status))
+    done = toggle(d_page, ANNA, "release")
+    check("taken out of a set: only what that set gives goes", roles_of(api, ANNA) == SERVICE_ROLES - {"release"}
+          and sets_of(api, ANNA) == SERVICE_ROLES - {"release"}, done)
     anna_site.start(anna_page)
     anna_tokens = anna_site.tokens(anna_page) or {}
     check("...the person stays signed in, and the next token lacks it",
           set(jwt_claims(anna_tokens["id_token"]).get("access", [])) == SERVICE_ROLES - {"release"} if anna_tokens else False)
-    act(d_page, role_button(BOB, "review"))
+    toggle(d_page, BOB, "review")
     again = refreshed(b_tokens)
     check("...a token refresh is enough to see it (sessions go on)", again.status_code == 200
           and "review" not in jwt_claims(again.json()["id_token"]).get("access", []))
-    act(d_page, role_button(ANNA, "release"))
+    toggle(d_page, ANNA, "release")
     fresh = refreshed(anna_tokens)
-    check("ticking it again gives it back at the next refresh", fresh.status_code == 200
+    check("added to the set again: it is back at the next refresh", fresh.status_code == 200
           and "release" in jwt_claims(fresh.json()["id_token"]).get("access", []))
-    act(d_page, role_button(ANNA, "opportunity:site"))
-    check("a role only a site declared has a column and a tick too", "opportunity:site" in roles_of(api, ANNA))
-    act(d_page, role_button(ANNA, "opportunity:site"))
+    done = toggle(d_page, ANNA, "opportunity:site")
+    check("a role only a site declared has its own set too, which someone can join", "opportunity:site" in roles_of(api, ANNA), done)
+    said = toggle(d_page, ANNA, "opportunity:site")
+    check("...taking out its last person other than the controller is refused, with the reason",
+          "last person other than the controller" in said and "opportunity:site" in roles_of(api, ANNA), said)
+    d_page.goto(f"{ACCESS}/users")
+    d_page.fill("#access-invite input[name=email]", KEEPER)
+    for name in sorted(SERVICE_ROLES | {"opportunity:site"}):
+        d_page.check(f'#access-invite input[data-name="{name}"]')
+    act(d_page, "#access-invite button")
+    done = toggle(d_page, ANNA, "opportunity:site")
+    check("...with someone else in it, it is allowed", "opportunity:site" not in roles_of(api, ANNA)
+          and roles_of(api, KEEPER) == SERVICE_ROLES | {"opportunity:site"}, done)
     registrant = user(api, REGISTRANT)
     token = d_page.get_attribute("#access-invite input[name=csrf]", "value")
-    refused_grant = d_context.request.post(f"{ACCESS}/grant", form={"csrf": token, "user": registrant["id"], "role": "sustenaut.eu/opportunity"}, max_redirects=0)
-    check("the registrant cannot be given a service role, and the page says why (not a bare 'Nothing changed.')",
-          roles_of(api, REGISTRANT) == set() and "done=registrant" in refused_grant.headers.get("location", ""))
+    refused_grant = d_context.request.post(f"{ACCESS}/join", form={"csrf": token, "user": registrant["id"], "set": set_id(api, "opportunity")}, max_redirects=0)
+    check("the registrant cannot join a set, and the page says why (not a bare 'Nothing changed.')",
+          roles_of(api, REGISTRANT) == set() and "done=registrant" in refused_grant.headers.get("location", ""),
+          f"{refused_grant.status} {refused_grant.headers.get('location', '')[-40:]} {sorted(roles_of(api, REGISTRANT))}")
     mails_before = len(mails_to(REGISTRANT))
-    d_page.check('#access-invite input[value="sustenaut.eu/opportunity"]')
+    d_page.check('#access-invite input[data-name="opportunity"]')
     said = act_invite(d_page, REGISTRANT)
     check("inviting the registrant's address is refused with the reason, no role and no email",
           "is the registrant" in said and roles_of(api, REGISTRANT) == set() and len(mails_to(REGISTRANT)) == mails_before, said)
 
-    # A controller cannot lock themself out; another controller can be made and unmade.
+    # A controller cannot lock themself out; the controller role is a badge, never a set.
     controller = user(api, CONTROLLER)
     gone = d_context.request.post(f"{ACCESS}/remove", form={"csrf": token, "user": controller["id"]}, max_redirects=0)
-    self_off = d_context.request.post(f"{ACCESS}/revoke", form={"csrf": token, "user": controller["id"], "role": "controller"}, max_redirects=0)
-    check("a controller cannot remove themself or take controller from themself",
-          "notYourself" in gone.headers.get("location", "") and "notYourself" in self_off.headers.get("location", "")
-          and user(api, CONTROLLER).get("enabled") is True and "controller" in pf.jwt_claims(claims_of(d_context)[1]["id_token"]).get("access", []))
-    act(d_page, role_button(BOB, "controller"))
-    b_refused_no_more = b_context.new_page()
-    check("controller given on the page: the person can open it", b_refused_no_more.goto(ACCESS).status == 200)
-    act(d_page, role_button(BOB, "controller"))
-    check("...and taken away: refused again", b_refused_no_more.goto(ACCESS).status == 403)
-    b_refused_no_more.close()
+    check("a controller cannot remove themself",
+          "notYourself" in gone.headers.get("location", "")
+          and user(api, CONTROLLER).get("enabled") is True and "controller" in pf.jwt_claims(claims_of(d_context)[1]["id_token"]).get("access", []),
+          f"{gone.status} {gone.headers.get('location', '')[-40:]}")
+    check("...and controller is never a set: no set grants it", "controller" not in {g["name"] for g in api.get("/groups").json()}
+          and d_page.locator('select[name=set] option:text-is("controller")').count() == 0)
 
     # Invite.
     d_page.fill("#access-invite input[name=email]", CARL.upper())
     d_page.fill("#access-invite input[name=first_name]", "Carl")
     d_page.fill("#access-invite input[name=last_name]", "Example")
-    d_page.check('#access-invite input[value="sustenaut.eu/opportunity"]')
+    d_page.check('#access-invite input[data-name="opportunity"]')
     done = act(d_page, "#access-invite button")
     carl = user(api, CARL)
     mail = wait_for_mail(CARL, "Your invitation", 0)
     link = re.search("(" + re.escape(KC) + r"/realms/team/login-actions/action-token\S+)", mail["Text"]).group(1) if mail else ""
-    check("invite from the page: account (lower case, verified, the name), only the ticked role, the invitation email",
+    check("invite from the page: account (lower case, verified, the name), only the ticked set, the invitation email",
           carl.get("username") == CARL and carl.get("emailVerified") and carl.get("firstName") == "Carl"
-          and roles_of(api, CARL) == {"opportunity"} and bool(link) and mail["From"]["Address"] == "noreply@sustenaut.eu"
+          and roles_of(api, CARL) == {"opportunity"} and sets_of(api, CARL) == {"opportunity"} and bool(link) and mail["From"]["Address"] == "noreply@sustenaut.eu"
           and "7 days" in mail["Text"], done)
     check("...status invited", d_page.locator(row(CARL)).get_attribute("data-status") == "invited")
     c_context = browser.new_context()
@@ -756,21 +794,27 @@ def the_page(api: httpx.Client, browser, anna_phone) -> tuple:
     bad = act_invite(d_page, "not-an-address@example")
     check("an address that is not one is refused", "does not look like" in bad and user(api, "not-an-address@example") == {})
 
-    # Declare a service that has not registered.
-    d_page.fill("#access-declare input[name=name]", "later-site")
-    act(d_page, "#access-declare button")
+    # Add a permission that no site declares yet.
+    d_page.goto(f"{ACCESS}/permissions")
+    d_page.fill("#access-add-permission input[name=name]", "later-site")
+    d_page.fill("#access-add-permission input[name=description]", "A site to come")
+    act(d_page, "#access-add-permission button")
     idt, _ = claims_of(d_context)
-    check("declaring a service on the page adds a column; a controller has it at once, a member not until ticked",
-          "later-site" in d_page.locator("#access-table thead").inner_text() and "later-site" in idt.get("access", [])
-          and "later-site" not in roles_of(api, ANNA))
+    check("adding a permission on the page: by hand, in a set of its name; a controller has it at once, a member not until they join",
+          d_page.locator('tr[data-permission="sustenaut.eu/later-site"] .access-source').inner_text().strip() == "by hand"
+          and "later-site" in {g["name"] for g in api.get("/groups").json()}
+          and "later-site" in idt.get("access", []) and "later-site" not in roles_of(api, ANNA))
+    d_page.goto(f"{ACCESS}/users")
+    check("...its set has only the controller: an amber warning at the top",
+          d_page.locator('#access-warnings li[data-kind="onlyController"][data-set="later-site"]').count() == 1)
 
     # History.
-    text = d_page.locator(f'tr[data-history="{ANNA}"]').text_content()
+    text = d_page.locator(f'details[data-history="{ANNA}"]').text_content()
     check("history per person: what changed, by whom, when (the page's and the import's through the admin API)",
-          f"took release away ({CONTROLLER})" in text and f"gave release ({CONTROLLER})" in text and "UTC" in text
+          f"left the set release ({CONTROLLER})" in text and f"joined the set release ({CONTROLLER})" in text and "UTC" in text
           and "(an admin)" in text and "opportunity" in text, " ".join(text.split())[:240])
 
-    # Remove from all.
+    # Remove person.
     anna_site.start(anna_page)
     before = anna_site.tokens(anna_page) or {}
     check("before: anna is signed in, with a refresh token", refreshed(before).status_code == 200)
@@ -778,8 +822,8 @@ def the_page(api: httpx.Client, browser, anna_phone) -> tuple:
     d_page.screenshot(path=OUT / "7-access-removed.png", full_page=True)
     after = user(api, ANNA)
     stamp = int((after.get("attributes") or {}).get("sustenaut.removedAt", ["0"])[0])
-    check("remove from all: every role off, the account off and stamped", after.get("enabled") is False
-          and roles_of(api, ANNA) == set() and abs(time.time() - stamp) < 120, done)
+    check("remove person: out of every set, every role off, the account off and stamped", after.get("enabled") is False
+          and roles_of(api, ANNA) == set() and sets_of(api, ANNA) == set() and abs(time.time() - stamp) < 120, done)
     check("...all sessions end: her refresh token is dead and her browser no longer passes",
           refreshed(before).status_code == 400 and api.get(f"/users/{after['id']}/sessions").json() == [])
     anna_site.start(anna_page)
@@ -788,9 +832,9 @@ def the_page(api: httpx.Client, browser, anna_phone) -> tuple:
     anna_site.start(anna_page)
     check("...and her passkey no longer works", anna_site.tokens(anna_page, wait=8) is None)
     state = d_page.locator(row(ANNA))
-    check("...the page shows her removed, the date she goes, no ticks",
+    check("...the page shows her removed, the date she goes, in no set",
           state.get_attribute("data-status") == "removed" and "deleted on" in state.inner_text()
-          and state.locator("button[data-role]").count() == 0)
+          and state.locator("span.access-chip[data-set]").count() == 0)
     check("...the passkey is kept", [c["type"] for c in api.get(f"/users/{after['id']}/credentials").json()] == ["webauthn-passwordless"])
     before_mails = len([m for m in mails_to(ANNA) if m["Subject"].startswith("Your invitation")])
     done = act(d_page, action_button(ANNA, "restore"))
@@ -801,9 +845,9 @@ def the_page(api: httpx.Client, browser, anna_phone) -> tuple:
     anna_context.clear_cookies()
     anna_site.start(anna_page)
     tokens = anna_site.tokens(anna_page) or {}
-    check("...her passkey works as before; the claim is empty until she is ticked",
+    check("...her passkey works as before; the claim is empty until she joins a set",
           bool(tokens) and jwt_claims(tokens["id_token"]).get("access") == [])
-    act(d_page, role_button(ANNA, "opportunity"))
+    toggle(d_page, ANNA, "opportunity")
 
     # Removed for 30 days: gone.
     act(d_page, action_button(CARL, "remove"))
@@ -830,7 +874,7 @@ def by_role(api: httpx.Client, browser, d_context, d_page) -> None:
     """oauth2-proxy admitting by the claim, as the sites do: who is refused, forged headers, a refresh."""
     token = d_page.get_attribute("#access-invite input[name=csrf]", "value")
     d_page.fill("#access-invite input[name=email]", DANA)
-    d_page.check('#access-invite input[value="sustenaut.eu/release"]')
+    d_page.check('#access-invite input[data-name="release"]')
     act(d_page, "#access-invite button")
     assert token
     _, args = proxy_args(cookie_refresh="3s")  # the site's args, refreshing sooner for the proof
@@ -850,13 +894,13 @@ def by_role(api: httpx.Client, browser, d_context, d_page) -> None:
               "(not the ones the browser sent), and their access token for the app",
               f'"x-forwarded-email": "{ANNA}"' in body and '"x-forwarded-groups": "opportunity"' in body
               and '"access-token": true' in body, body[:200])
-        act(d_page, role_button(ANNA, "opportunity"))
+        toggle(d_page, ANNA, "opportunity")
         time.sleep(4)
         _Stub.seen.clear()
         body, _ = through(ANNA, forger)
         check("...the role taken away: refused at the first request after --cookie-refresh, the session going on, "
               "whatever the browser sends", _Stub.seen == [] and ("403" in body or "Forbidden" in body), body[:160])
-        act(d_page, role_button(ANNA, "opportunity"))
+        toggle(d_page, ANNA, "opportunity")
         time.sleep(4)
         body, _ = through(ANNA, forger)
         check("...given back: admitted again at the next refresh", '"x-forwarded-groups": "opportunity"' in body, body[:160])
@@ -945,24 +989,23 @@ def the_hash(api: httpx.Client, browser, d_page) -> None:
 
     held = "plan" in bob.check(BOB, bob_token).roles
     rep = pf.client_rep(api, DOMAIN)
-    role = api.get(f"/clients/{rep['id']}/roles/plan").json()
     bob_id = user(api, BOB)["id"]
-    api.request("DELETE", f"/users/{bob_id}/role-mappings/clients/{rep['id']}", json=[role]).raise_for_status()
+    api.delete(f"/users/{bob_id}/groups/{set_id(api, 'plan')}").raise_for_status()
     decision = bob.check(BOB, bob_token)
-    check("a role taken away through the admin API: the hash changes, one full check, gone at the next request",
+    check("a set left through the admin API: the hash changes, one full check, gone at the next request",
           held and decision.allowed and "plan" not in decision.roles and bob.count("userinfo") == 2, str(decision))
     bob.check(BOB, bob_token)
     check("...and then quiet again", bob.count("userinfo") == 2)
     d_page.reload()
-    act(d_page, role_button(BOB, "opportunity"))
+    toggle(d_page, BOB, "opportunity")
     decision = bob.check(BOB, bob_token)
     check("the site's own role taken away on the page: refused at the next request, without new sign-in",
           not decision.allowed and decision.reason == access_check.NO_ROLE and "opportunity" not in decision.roles, str(decision))
-    act(d_page, role_button(BOB, "opportunity"))
-    check("...ticked again: allowed at the next request", bob.check(BOB, bob_token).allowed)
+    toggle(d_page, BOB, "opportunity")
+    check("...added again: allowed at the next request", bob.check(BOB, bob_token).allowed)
     act(d_page, action_button(BOB, "remove"))
     decision = bob.check(BOB, bob_token)
-    check("removed from all: refused at the next request, told to sign in", not decision.allowed
+    check("removed: refused at the next request, told to sign in", not decision.allowed
           and decision.reason == access_check.SIGN_IN and decision.roles == frozenset(), str(decision))
     check("...and it stays refused", not bob.check(BOB, bob_token).allowed)
 
@@ -993,14 +1036,14 @@ def the_hash(api: httpx.Client, browser, d_page) -> None:
     down.realm_url = live
     check("...and back: as before", down.check(ANNA, anna_token, write=True).allowed)
     d_page.reload()
-    act(d_page, role_button(ANNA, "release"))
+    toggle(d_page, ANNA, "release")
     down.check(DANA, dana_token)  # the new hash reaches the site; anna has not been checked under it
     down.realm_url = "http://127.0.0.1:9/realms/team"
     missed = down.check(ANNA, anna_token)
     check("...someone whose stored hash is out of date when Keycloak goes is refused, even to read",
           not missed.allowed and missed.reason == access_check.UNAVAILABLE, str(missed))
     down.realm_url = live
-    act(d_page, role_button(ANNA, "release"))
+    toggle(d_page, ANNA, "release")
 
 
 @contextmanager
@@ -1092,22 +1135,23 @@ def the_gate(api: httpx.Client, browser, d_page) -> None:
             check("a forged or altered cookie is refused: sign in", all(results.values()), json.dumps(results))
 
             d_page.reload()
-            act(d_page, role_button(ANNA, "opportunity"))
+            toggle(d_page, ANNA, "opportunity")
             time.sleep(2.2)
             check("the role taken away on the access page: refused at the next request, no new sign-in", at_gate(anna).status == 403)
-            act(d_page, role_button(ANNA, "opportunity"))
+            toggle(d_page, ANNA, "opportunity")
             time.sleep(2.2)
-            check("...ticked again: the page at the next request", at_gate(anna).status == 200)
+            check("...added again: the page at the next request", at_gate(anna).status == 200)
 
+            d_page.goto(f"{ACCESS}/users")
             d_page.fill("#access-invite input[name=email]", ERIN)
-            d_page.check('#access-invite input[value="sustenaut.eu/opportunity"]')
+            d_page.check('#access-invite input[data-name="opportunity"]')
             act(d_page, "#access-invite button")
             erin, body = gate_session(browser, ERIN)
             allowed = "Behind the gate" in body
             act(d_page, action_button(ERIN, "remove"))
             time.sleep(2.2)
             gone = at_gate(erin)
-            check("removed from all: refused at the next request, told to sign in, the cookie gone", allowed and gone.status == 303
+            check("removed: refused at the next request, told to sign in, the cookie gone", allowed and gone.status == 303
                   and "/oauth2/start" in gone.headers.get("location", "")
                   and not [c for c in erin.cookies() if c["name"] == "__Host-sustenaut-gate"], f"{gone.status} {gone.headers.get('location', '')[:80]}")
             at_gate(anna)  # the last hash the gate knows, for Keycloak going away
@@ -1123,14 +1167,14 @@ def the_gate(api: httpx.Client, browser, d_page) -> None:
 
         with gate_worker(REALM, persist):
             d_page.reload()
-            act(d_page, role_button(ANNA, "plan"))
+            toggle(d_page, ANNA, "plan")
             time.sleep(2.2)
             at_gate(dana)  # the gate learns the new hash from someone else; anna's session has not been checked under it
         with gate_worker(dead, persist):
             stale = at_gate(anna)
             check("...a session whose hash is out of date when Keycloak goes is refused, even to read", stale.status == 503, str(stale.status))
         d_page.reload()
-        act(d_page, role_button(ANNA, "plan"))
+        toggle(d_page, ANNA, "plan")
     finally:
         rep = pf.client_rep(api, DOMAIN)
         rep["redirectUris"] = [u for u in rep["redirectUris"] if u != callback]
@@ -1144,8 +1188,11 @@ def what_survives(api: httpx.Client, browser, d_page) -> None:
 
     rerun = os.environ.get("REALM_RERUN")
     wanted = held()
+    sets_before = sorted((g["name"], g["id"]) for g in api.get("/groups", params={"max": 1000}).json())
     if rerun:
         ran = subprocess.run(rerun, shell=True, cwd=HERE.parent, capture_output=True, text=True, check=False)
+        check("the realm job leaves the permission sets alone",
+              sorted((g["name"], g["id"]) for g in api.get("/groups", params={"max": 1000}).json()) == sets_before)
         realm_roles = {r["name"] for r in api.get("/roles").json()}
         controller = {r["name"] for r in api.get(f"/users/{user(api, CONTROLLER)['id']}/role-mappings/realm").json()}
         check("the realm job (run again as in production) leaves the roles, who holds them, and the mapper alone",
@@ -1184,14 +1231,14 @@ def what_survives(api: httpx.Client, browser, d_page) -> None:
           f"{json.dumps(done)}; before {wanted}, after {held()}")
 
     api.delete(f"/clients/{pf.client_rep(api, DOMAIN)['id']}").raise_for_status()
-    d_page.reload()
-    d_page.fill("#access-declare input[name=name]", "first-site")
-    act(d_page, "#access-declare button")
+    d_page.goto(f"{ACCESS}/permissions")
+    d_page.fill("#access-add-permission input[name=name]", "first-site")
+    act(d_page, "#access-add-permission button")
     rep = pf.client_rep(api, DOMAIN) or {}
-    check("no client at all: declaring on the page makes the switched-off placeholder, with the mapper",
+    check("no client at all: adding a permission on the page makes the switched-off placeholder, with the mapper",
           rep.get("enabled") is False and rep.get("attributes", {}).get("sustenaut.app.state") == "declared"
           and [m["protocolMapper"] for m in rep.get("protocolMappers", [])] == ["sustenaut-access"]
-          and "first-site" in d_page.locator("#access-table thead").inner_text())
+          and d_page.locator('tr[data-permission="sustenaut.eu/first-site"]').count() == 1)
 
 
 STORAGE_CLIENT = "storage-cli"
@@ -1345,6 +1392,8 @@ def main() -> int:
         api.delete(f"/users/{old['id']}").raise_for_status()
     for old in [c for c in api.get("/clients").json() if c.get("attributes", {}).get("sustenaut.app.state")]:
         api.delete(f"/clients/{old['id']}").raise_for_status()
+    for old in api.get("/groups", params={"max": 1000}).json():  # permission sets
+        api.delete(f"/groups/{old['id']}").raise_for_status()
     httpx.delete(f"{pf.MAILPIT}/messages").raise_for_status()
 
     # 1. Invite, before any client exists (as on go-live: the registrant needs an account).
