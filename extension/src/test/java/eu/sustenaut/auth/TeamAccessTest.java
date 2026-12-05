@@ -64,4 +64,18 @@ class TeamAccessTest {
         assertEquals("active", AccessPage.status(true, false, true));
         assertEquals("invited", AccessPage.status(true, false, false));
     }
+
+    @Test
+    void rolesAreNamesOrNamesWithADescription() {
+        assertEquals(List.of(new TeamAccess.Declared("plan", null), new TeamAccess.Declared("pub", "Read the viewer")),
+                TeamAccess.parse(List.of("plan", java.util.Map.of("name", "pub", "description", " Read the viewer "))));
+        assertEquals(List.of(new TeamAccess.Declared("plan", null)),
+                TeamAccess.parse(List.of(java.util.Map.of("name", "plan", "description", ""))));
+        assertEquals(List.of(), TeamAccess.parse(null));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> TeamAccess.parse(List.of("Plan")));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> TeamAccess.parse(List.of("controller")));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> TeamAccess.parse(List.of(7)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> TeamAccess.parse(List.of(java.util.Map.of("name", "plan", "description", "<script>"))));
+    }
 }

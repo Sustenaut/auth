@@ -109,20 +109,15 @@ public class AppRegistrationResource implements RealmResourceProvider {
         }
         List<String> redirects = strings(in.get("redirect_uris"));
         List<String> logouts = strings(in.get("post_logout_redirect_uris"));
-        List<String> roles = strings(in.get("roles"));
         List<String> origins = new ArrayList<>();
+        List<TeamAccess.Declared> roles;
         try {
+            roles = TeamAccess.parse(in.get("roles"));
             if (redirects.isEmpty()) {
                 throw new IllegalArgumentException("at least one redirect URI is required");
             }
             if (!roles.isEmpty() && !TeamAccess.enabled(realm)) {
                 throw new IllegalArgumentException("this realm has no service roles");
-            }
-            for (String role : roles) {
-                if (!TeamAccess.validRole(role)) {
-                    throw new IllegalArgumentException("roles: lower case names, an optional :level, not "
-                            + TeamAccess.CONTROLLER + ": " + role);
-                }
             }
             for (String url : redirects) origins.add("https://" + hostOf(url, domain));
             for (String url : logouts) hostOf(url, domain);
@@ -173,7 +168,7 @@ public class AppRegistrationResource implements RealmResourceProvider {
         rep.setAttributes(attributes);
         ClientModel created = ClientManager.createClient(session, realm, rep);
         if (TeamAccess.enabled(realm)) {
-            TeamAccess.declare(created, roles);
+            TeamAccess.declare(created, roles, "registration");
         }
         allow(registrant.getId(), true);
         LOG.infof("app registration %s: %s asked by %s, waits for its DNS record", id, domain, email);
@@ -224,8 +219,8 @@ public class AppRegistrationResource implements RealmResourceProvider {
         }
         ClientModel previous = session.clients().getClientByClientId(realm, domain);
         ClientModel listed = previous != null || !TeamAccess.enabled(realm) ? previous : TeamAccess.lastRevoked(session, realm, domain);
-        Map<String, List<String>> holders = listed != null && TeamAccess.enabled(realm)
-                ? TeamAccess.holders(session, realm, listed) : Map.of();
+        TeamAccess.Holders holders = listed != null && TeamAccess.enabled(realm)
+                ? TeamAccess.holders(session, realm, listed) : TeamAccess.noHolders();
         if (previous != null) {
             // In a transaction of its own, committed first: the old client must have let go of
             // the name before this one takes it (one client id per realm, checked by the database).
@@ -268,10 +263,14 @@ public class AppRegistrationResource implements RealmResourceProvider {
     // id and secret (HTTP Basic), from wherever it keeps them (the domain's own server, say).
 
     /**
-     * POST /app-registration/{domain}/roles {"roles": ["opportunity", "opportunity:owner"]}: a site
-     * declares the service roles it understands (TeamAccess), in a realm that has them. Adding what
-     * is there already changes nothing; a role is never taken away here, or given to anyone. The
-     * answer lists all the client's roles.
+     * POST /app-registration/{domain}/roles {"roles": ["opportunity", {"name": "opportunity:owner",
+     * "description": "..."}], "source": "registration"}: a site declares the service roles it
+     * understands (TeamAccess), in a realm that has them, each a name or a name with its
+     * description; "source" is "registration" (the default) or "need" (a deploy need, whose
+     * descriptions the access page then shows read-only). A new role joins the permission set of
+     * its name, made if missing (PermissionSets). Adding what is there already changes nothing but
+     * a description given; a role is never taken away here, or given to anyone. The answer lists
+     * all the client's roles.
      */
     @POST
     @Path("{domain}/roles")
@@ -287,11 +286,13 @@ public class AppRegistrationResource implements RealmResourceProvider {
         if (client == null) {
             return error(401, "unauthorized", "the domain's client id and secret are required (HTTP Basic)");
         }
-        List<String> roles;
         try {
             Map<String, Object> in = JsonSerialization.readValue(body, Map.class);
-            roles = strings(in.get("roles"));
-            TeamAccess.declare(client, roles);
+            Object source = in.getOrDefault("source", "registration");
+            if (!"registration".equals(source) && !"need".equals(source)) {
+                throw new IllegalArgumentException("source: registration or need");
+            }
+            TeamAccess.declare(client, TeamAccess.parse(in.get("roles")), (String) source);
         } catch (IllegalArgumentException e) {
             return error(400, "invalid_request", e.getMessage());
         } catch (Exception e) {

@@ -55,19 +55,19 @@ clients' redirect URIs), so run it in one checkout at a time.
 | `plugin-patches/` | Our changes to the AGPL plugin, also served from the login page (AGPL section 13): 0001 runs required actions after a wallet sign-in; 0002 records which profile (PID or member credential) the wallet answered. |
 | `issuer-keystore.py` | Makes the PKCS#12 keystore with the key that signs member credentials (an ES256 key with a certificate from our own small CA: Keycloak's HAIP check refuses self-signed signing certificates). |
 | `docker-entrypoint.sh` | Writes that keystore from the environment into the realm's keystore folder, then starts Keycloak. |
-| `extension/` | Our Keycloak providers (Java, Apache-licensed APIs only): `sustenaut-wallet-page` (the login page, never a password step), `sustenaut-random-username` (imported accounts get `u-…` usernames, not the PID number), `sustenaut-member-credential` (below), `family-sign-in` (the family realm's page: an emailed link and code, passkeys in the email field) with `family-sign-in-link` (the link), `family-invite-sign-in` (the invitation signs in) and `family-passkey-offer` (once per device), `sustenaut-leave` (a person leaves a domain: "Remove my access"), `app-registration` (domains registering for sign-in, approved by a DNSSEC-validated record, and the weekly re-check; inviting, looking up and removing their people; declaring service roles) with `family-client-rules` (what Keycloak's own registration endpoints allow there), `access` (the team realm's access page) with `sustenaut-access` (the `access` claim), and `sustenaut-passkey-notice` (an event listener: emails the person when a passkey is added). |
+| `extension/` | Our Keycloak providers (Java, Apache-licensed APIs only): `sustenaut-wallet-page` (the login page, never a password step), `sustenaut-random-username` (imported accounts get `u-…` usernames, not the PID number), `sustenaut-member-credential` (below), `family-sign-in` (the family realm's page: an emailed link and code, passkeys in the email field) with `family-sign-in-link` (the link), `family-invite-sign-in` (the invitation signs in) and `family-passkey-offer` (once per device), `sustenaut-leave` (a person leaves a domain: "Remove my access"), `app-registration` (domains registering for sign-in, approved by a DNSSEC-validated record, and the weekly re-check; inviting, looking up and removing their people; declaring service roles) with `family-client-rules` (what Keycloak's own registration endpoints allow there), `access` (the team realm's access page, by permission sets, and the move to sets on start) with `sustenaut-access` (the `access` claim), and `sustenaut-passkey-notice` (an event listener: emails the person when a passkey is added). |
 | `compose.yaml` | Local only: PostgreSQL 16, Keycloak in `start-dev`, `trustlist` (an HTTPS host serving the test trust list), `mailpit` (catches the family realm's emails), `hooks` (stands in for a domain's `notify_url`, https://hooks.example.net, dev/hooks.py), `ns1` (CoreDNS: the domains' nameserver, signing example.net, with the records the family proof writes to `dev/dns/zones/ns1/`), and `realm`, which applies `realm/` and exits. |
 | `realm/sustenaut.json` | The realm as code, applied with keycloak-config-cli (`realm/Dockerfile`; on the server the `auth-realm` job): wallet-only browser flow, the `oid4vp auth` flow and its verifier settings, the hidden import provider and its mappers, two wallet profiles (member credential, PID), the `sustenaut-member` credential type (OpenID4VCI) and the `sustenaut-wallet` client wallets redeem offers with, the member-credential required action, user profile with email optional, key providers (including the issuer keystore), account console off. `$(env:NAME)` placeholders come from the environment. |
 | `realm/family.json` | The family realm: invite only, an emailed link and code (or a passkey), 30-day remembered sessions, domain registration by DNS (allowed domains, re-check interval, alert address, DNSSEC trust anchors), the device-flow client `app-registration`, client registration policies, SMTP through mailbox.org, account console off. No app clients of its own: domains register theirs. |
 | `invite-family.sh` | Admin fallback: invites someone to the family realm directly, in neutral words (domains invite their own people). |
 | `remove-family.sh` | Admin fallback: takes a domain's mark off someone (switching the account off if none is left), or deletes the account outright (domains remove their own people). |
 | `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller`, the client `team-access` and admin events for the access page; the client `storage-cli` ([below](#a-token-for-storage-from-your-own-machine)). |
-| `import-team-access.sh` | One time: everyone in `var.team` gets every service role, the controller (`ACCESS_CONTROLLER`) gets `controller` ([below](#the-access-page-who-may-use-which-service)). |
+| `import-team-access.sh` | One time: everyone in `var.team` joins every service role's permission set, the controller (`ACCESS_CONTROLLER`) gets `controller` ([below](#the-access-page-who-may-use-which-service)). |
 | `invite-team.sh` | Until the consumer repositories have switched to the access page, then retired: brings the team realm in line with Terraform's `var.team`: accounts and invitations for new addresses, disabled (and signed out) for removed ones, plus the registrant (`var.team_registrant`). |
 | `admin-api.sh` | Sourced by the invite and import scripts and `remove-family.sh`: the admin client's token, and the admin tunnel to the live server only when `KEYCLOAK_ADMIN_URL` is unset and `SUSTENAUT_SERVER=sustenaut` is set (a given address that does not answer is an error; so a local run or a proof never reaches production). |
 | `edge-gate/` | For a static site's Cloudflare Worker, to copy: the same sign-in and check at the edge ([below](#a-worker-gate-for-static-sites)). `dev/edge-gate/` runs it in `dev/prove_team.py`. |
 | `access_check.py` | For a site's server, to copy: asks on each request whether the person's access has changed ([below](#checking-access-on-each-request)). |
-| `register-app.py` | Registers a domain's sites for sign-in (the steps below) and declares their service roles (`--role`), standard library only; `--status` says which step is next from the state directory alone, changing nothing (pubrules's deploy walk asks it); `--site-status` says whether this site's redirect and logout URIs and `--role`s are on the registered client, one line each, exit 0, 1 (one missing) or 2 (unreadable), reading the client with its stored registration token (a token Keycloak replaces is saved back to client.json) and its roles by declaring none; `business-plan/opportunity-site/register-client.sh` runs it on the server for sustenaut.eu. |
+| `register-app.py` | Registers a domain's sites for sign-in (the steps below) and declares their service roles (`--role NAME` or `--role NAME=DESCRIPTION`; `--role-source need` for a deploy need), standard library only; `--status` says which step is next from the state directory alone, changing nothing (pubrules's deploy walk asks it); `--site-status` says whether this site's redirect and logout URIs and `--role`s are on the registered client, one line each, exit 0, 1 (one missing) or 2 (unreadable), reading the client with its stored registration token (a token Keycloak replaces is saved back to client.json) and its roles by declaring none; `business-plan/opportunity-site/register-client.sh` runs it on the server for sustenaut.eu. |
 | `k8s/` | The app on the k3s server (kustomize): PostgreSQL 16 (Keycloak's only), Keycloak (memory-capped), the ingress for auth.sustenaut.eu, the realm job (re-run on each deploy), the nightly backup CronJob, and `trust-list.env` (which PID-provider list is trusted). |
 | `backups/` | Backups by [Sustenaut/pg-backup](https://github.com/Sustenaut/pg-backup): `pg-backup`, which runs its pinned release, and `pg-backup.json`, auth's settings. Its [README](backups/README.md) says when to run which command. |
 | `realm/master.json`, `realm/apply-realm.sh` | Moves the master realm (admin sign-in) to the admin console's address, which is not public; applied in a run of its own after `sustenaut.json`. |
@@ -79,7 +79,7 @@ clients' redirect URIs), so run it in one checkout at a time.
 | `dev/wallet.py` | Scripted test wallet and test PID provider: issues an SD-JWT VC PID (`urn:eudi:pid:1`) bound to a fresh holder key, answers OpenID4VP requests (DCQL, `direct_post`, key-binding JWT), disclosing only the requested claims. It also accepts OpenID4VCI credential offers (pre-authorized code, JWT key proof), which is how it gets the member credential. |
 | `dev/dnskeys.py`, `dev/dns/` | The local DNSSEC keys and CoreDNS setup (ns1 signs example.net and sustenaut.eu; the family realm trusts the first key, the team realm the second) for the proofs. |
 | `dev/prove_family.py` | The family realm's proof (150 checks): example.net registering for sign-in (device-flow registrant, refusals, 409 before the record and for records that don't validate, a domain it cannot validate refused, credentials once, a new registration revoking the old client, the realm job run again leaving it alone), the domain's settings (refusals: wrong secret, another domain, markup, braces, a home page elsewhere, too long) and its invitation in its words (sender, subject, intro, home page), `invite-family.sh` in neutral words, a fetched invitation link signing nobody in, the invitation signing in (once, without a passkey, landing on the home page), the passkey offer after it and Set up (Chrome's virtual authenticator), the passkey used (no offer after it), the offer per device, "Not now" after a failed setup, sign-in with an emailed code, the email's link (signs in in the browser that asked; elsewhere shows the code and signs nothing in; once; dead after the code; expiry), "Not now" remembered on the device, no passkey button, 30-day remembered sessions, an unknown address gets no email and no account, a new-passkey notice for each passkey (the domain's words, or neutral ones; the first from the offer's Set up), no password field or password path, `email` in the ID token, the sustenaut page unchanged; the weekly check: no revocation on answers that don't validate or don't come, revocation and the registrant's email on a validated miss twice, no switching back on, deletion after 30 days. Removal: by the domain (only its own people, the same answer for anyone, sessions end, the account off and stamped or kept for another domain, "moved" wording), invited again (on again; not when an admin locked it), "Remove my access" (cancel and confirm), `remove-family.sh`, the daily deletion after 30 days, and deregistering (revoked at once; its people lose access when the client is deleted). The people lookup: none, invited, active once signed in by any means (the invitation's sign-in included). |
-| `dev/prove_team.py` | The team realm's proof: `invite-team.sh` from a team list (accounts, invitations, idempotent, an empty list refused), sustenaut.eu registering through `register-app.py` (device-flow sign-in, record, client, a second site's redirect added; a member not at the domain and another domain refused), passkey and emailed-code sign-in, someone not invited gets no code and no account, no password path, oauth2-proxy run with opportunity-site's `k8s/oauth2-proxy.yaml` args (a member with the role admitted, their email in `X-Forwarded-Email`, not the browser's; the registrant refused), a member taken out of the list disabled and signed out (passkey refused), put back and invited again; and the access list: the import before anything has registered (the placeholder a registration takes over), roles declared by a site, refused, and only ever added, the `access` claim (that client's roles only; a controller all of them and `controller`; empty for the registrant; a mapper of an app's own refused), the page (signed out, member, registrant refused; not in the other realms; CSRF token and origin), ticks (one service only, the session goes on, seen at the next refresh), controller given and taken (not by oneself), invitation from the page (status invited, then active), a service declared on the page, history, "Remove from all" (roles off, sessions and refresh tokens dead, account off and stamped, passkey refused and kept, put back, deleted after 30 days), oauth2-proxy admitting by role (the browser's own `X-Forwarded-Groups` replaced, the access token passed on, a role taken away seen at the refresh), `access_check.py` and the hash (only the client itself can read it, an unchanged hash asks userinfo nothing, sign-ins change nothing, a role taken away and a full removal refused at the next request, a full check after N minutes, Keycloak down), the Worker gate under `wrangler dev` (its own tests, sign-in, the role, cookie attributes, forged cookies, a role taken away and a removal at the next request, Keycloak down), and a new registration and the realm job leaving the list alone. |
+| `dev/prove_team.py` | The team realm's proof: `invite-team.sh` from a team list (accounts, invitations, idempotent, an empty list refused), sustenaut.eu registering through `register-app.py` (device-flow sign-in, record, client, a second site's redirect added; a member not at the domain and another domain refused), passkey and emailed-code sign-in, someone not invited gets no code and no account, no password path, oauth2-proxy run with opportunity-site's `k8s/oauth2-proxy.yaml` args (a member with the role admitted, their email in `X-Forwarded-Email`, not the browser's; the registrant refused), a member taken out of the list disabled and signed out (passkey refused), put back and invited again; and the access list: the import before anything has registered (the placeholder a registration takes over), roles declared by a site, refused, and only ever added, the `access` claim (that client's roles only; a controller all of them and `controller`; empty for the registrant; a mapper of an app's own refused), the page (signed out, member, registrant refused; not in the other realms; CSRF token and origin; its three tabs), leaving and joining permission sets (only that set's roles, the session goes on, seen at the next refresh; a set's last person kept), no direct grants and controller only a badge (not removable by oneself), invitation from the page with sets ticked (status invited, then active), a permission added by hand (its own set, amber), history, "Remove person" (out of every set, roles off, sessions and refresh tokens dead, account off and stamped, passkey refused and kept, put back, deleted after 30 days), oauth2-proxy admitting by role (the browser's own `X-Forwarded-Groups` replaced, the access token passed on, a role taken away seen at the refresh), `access_check.py` and the hash (only the client itself can read it, an unchanged hash asks userinfo nothing, sign-ins change nothing, a role taken away and a full removal refused at the next request, a full check after N minutes, Keycloak down), the Worker gate under `wrangler dev` (its own tests, sign-in, the role, cookie attributes, forged cookies, a role taken away and a removal at the next request, Keycloak down), and a new registration and the realm job leaving the list and its sets alone. `tests/features/permission-sets.feature` runs after it for the sets' rules and the move. |
 | `dev/prove.py` | The proof (22 checks): OIDC code flow in a browser, QR decoded and handed to the wallet, account creation from the PID, the member credential issued and then used to sign in, a lost wallet, single sign-on, untrusted or forged credentials refused with a message, no passwords, no account console. |
 
 ## How the plugin decides whom to trust
@@ -610,24 +610,74 @@ Going live, once (the family realm's steps 1 to 3 done, so the SMTP secrets and 
 
 ### The access page: who may use which service
 
-`https://auth.sustenaut.eu/realms/team/access` is the one list: a table of people by service
-roles (`extension/`, `AccessPage`; `themes/team/login/team-access.ftl`; no script). It signs in
-through the realm's own passkey or emailed code. Only a `controller` sees it; anyone else
-signed in is refused, and it does not exist in the other realms. A change needs no Terraform, no secrets
-pushed and no restarts.
+`https://auth.sustenaut.eu/realms/team/access` is the one list (`extension/`, `AccessPage`,
+`PermissionSets`, `SetRules`; `themes/team/login/team-access.ftl`; no script). People get
+permissions only by joining **permission sets**. It signs in through the realm's own passkey or
+emailed code. Only a `controller` sees it; anyone else signed in is refused, and it does not exist
+in the other realms. A change needs no Terraform, no secrets pushed and no restarts. Design:
+https://claude.ai/artifact/StiwKN7JVPM8D3ZarD3RPT
 
-- **Service roles** are client roles on the domain's sign-in client, one per service (`opportunity`,
-  `release`, `notebooks`, `plan`, `pub`, `estimate`, `review`; lower case, an optional `:level`). Each
-  is a column. A site declares its own: `register-app.py --role opportunity` when it registers and
-  on any later run, or `POST /realms/team/app-registration/<domain>/roles` `{"roles": [...]}` with the
-  client's id and secret (HTTP Basic); adding a role that is there changes nothing, and neither can
-  give one to anyone or take one away. A controller can declare one on the page, for a service that has not
-  registered. With no client for the domain at all, roles wait on a switched-off placeholder with the
-  domain's id (state `declared`, no secret, nothing can sign in to it), which the registration takes
-  over. A new registration keeps the roles and who holds them, whether it replaces the old client or follows its revocation (30 days).
-- **`controller`** is a realm role: it holds every service role of every client and alone can change
-  the page. A controller can give it to someone else, but not take it from themself or remove
-  themself, so there is always one left.
+Everything is Keycloak's own model; nothing is kept beside the realm:
+
+| Concept | Kept in the team realm as | Its description |
+|---|---|---|
+| Permission | A client role on the domain's sign-in client (`opportunity`, `release`, `notebooks`, `plan`, `pub`, `estimate`, `review`, ...; lower case, an optional `:level`) | The role's description |
+| Where it came from | The role attribute `sustenaut.access.source`: `need`, `registration` or `page` (added by hand) | |
+| Permission set | A top-level group, holding client roles of any domain | The group attribute `description` |
+| Person in a set | Group membership | |
+| Controller | The realm role `controller`: a badge, never a set | |
+
+Keycloak's `hasRole` counts roles held through a group, so the access claim and the access hash
+are worked out as before: a join or leave changes them, and sites see no difference.
+
+- **Three tabs**, each its own address: `/access/users` (also `/access`), `/access/permissions` and
+  `/access/sets`. Every change acts on one person or one set.
+  - **Users**: a row per person (email, name, status, the controller badge, their sets as chips with
+    × to leave), a picker to add them to a set, invite one person (email, names, sets ticked),
+    invite again, **Remove person**, put back, and their history (folded).
+  - **Permissions**: a row per permission (name, domain, description, where it came from: "its
+    need", "its registration" or "by hand", its sets as chips); add a permission (domain, name,
+    description, sets; by default a set of its own name), add it to a set or take it out, edit its
+    description (read-only for a need's: change it in code).
+  - **Permission sets**: a compact card per set (name, description, permission chips, people
+    chips green active, amber invited, grey removed); a new set; add or take out people and
+    permissions; edit the name and description; delete.
+- **The rules**, checked in the extension inside the change's own transaction, so a stale page,
+  two controllers at once or a script cannot break them; a refusal names its reason, never a bare
+  "Nothing changed.":
+  - every permission stays in at least one set: taking it out of its last set, or deleting a set
+    holding a permission no other set holds, is refused;
+  - every set keeps one person other than the controller: taking out its last one is refused (add
+    someone first, or delete the set);
+  - a new set needs a name, a description, at least one permission and a first person other than
+    the controller; at most 100 sets;
+  - sets and permissions share one namespace: a new permission whose name names a set joins that
+    set; a set may take a permission's name only if it holds that permission;
+  - **Remove person** always works: out of every set, every role (controller too), all sessions
+    ended (tokens and refresh tokens stop working at once), the account switched off and stamped
+    `sustenaut.removedAt`: the same 30 days and daily job as family removal. **Put back** before then
+    restores the account, passkeys too, in no set, and invites them again. Nobody is emailed about a
+    removal. A controller cannot remove themself, so there is always one left.
+- **Warnings at the top of every tab**: a set with nobody in it (red "nobody"), a set with only the
+  controller or made with nobody yet (amber "only the controller"), a permission held directly
+  (the admin console, an old script) with a button that moves it into the set of its name, a
+  subgroup with a button that makes it a set of its own (its people keep exactly what they had), and
+  a set holding a role that is not a permission. The page never grants a role directly.
+- **Permissions in code.** A site declares its own: `register-app.py --role opportunity` or
+  `--role "opportunity=Use the opportunity team site"` when it registers and on any later run, or
+  `POST /realms/team/app-registration/<domain>/roles`
+  `{"roles": ["name" | {"name", "description"}], "source": "registration" | "need"}` with the
+  client's id and secret (HTTP Basic). A new role joins the set of its name, made if missing
+  (amber until someone joins); adding a role that is there changes nothing but a description given,
+  and neither gives one to anyone or takes one away. A need (`--role-source need`) owns its
+  descriptions, takes over a permission added by hand, and the page shows them read-only. With no
+  client for the domain at all, roles wait on a switched-off placeholder with the domain's id
+  (state `declared`, no secret, nothing can sign in to it), which the registration takes over. A
+  new registration keeps the roles, their sets and descriptions, and anyone holding one directly,
+  whether it replaces the old client or follows its revocation (30 days).
+- **`controller`** is a realm role: it holds every permission of every client and alone can change
+  the page. It is never in a set and never counts as a set's person. The page shows it as a badge;
+  it is given with the admin API (`import-team-access.sh`).
 - **The `access` claim.** The ID token, access token and userinfo of a domain's client carry `access`:
   that person's roles on THAT client, nothing of any other client's. A controller's is all of the
   client's roles and the word `controller`, which the release app reads as edit rights. Someone with no
@@ -640,20 +690,33 @@ pushed and no restarts.
   ```
 
   It hands the app the claim in `X-Forwarded-Groups` (with `--pass-user-headers=true`).
-- **A tick** takes effect at the person's next sign-in or token refresh; a site's cookie keeps its
+- **A join or a leave** takes effect at the person's next sign-in or token refresh; a site's cookie keeps its
   old answer until then, so an oauth2-proxy site needs `--cookie-refresh` to see one taken away sooner
-  (or [checks on each request](#checking-access-on-each-request), which sees it at once). Taking a tick away changes nothing else about the person.
-- **Invite**: email, name, ticks. An account (verified: the controller vouches) and the existing
+  (or [checks on each request](#checking-access-on-each-request), which sees it at once).
+- **Invite**: email, names, sets ticked. An account (verified: the controller vouches) and the existing
   invitation email, whose 7-day link sets up a passkey. Status: `invited`, `active` (signed in once
   or has a passkey), `removed`.
-- **Remove from all** takes every role, ends all their sessions (tokens and refresh tokens stop working
-  at once) and switches the account off, stamped `sustenaut.removedAt`: the same 30 days and daily job as
-  family removal. **Put back** before then restores the account, passkeys too, with no roles, and invites them
-  again. Nobody is emailed about a removal.
+- **The move to sets, once.** On every start Keycloak moves what is not in a set yet
+  (`PermissionSets.move`, from `AccessPageFactory` once the database is ready): each permission in
+  no set gets a set of its name with a starter description (empty when unknown; edit them on the
+  page), waiting amber for its first person; each person holding a permission directly joins that
+  set and the direct grant goes, unless the set would give them more than they hold (then the grant
+  stays, as a warning). Nobody gains or loses anything, so tokens and access hashes stay the same.
+  It is idempotent, so later starts change nothing, and it logs one line per set made, membership
+  added and grant dropped, with an admin event for each.
 - **History per person**: the realm's admin events, kept a year. The page's changes say who made them; the
-  admin API's (the console, the import) say "an admin".
+  admin API's (the console, the import) say "an admin", the move "the move to permission sets".
 - **Every change** is a POST with a token tied to the user session and, as browsers send it, an `Origin`
   of this server. Without them, 403 and nothing changed.
+- **Tests.** `tests/features/permission-sets.feature` (steps in `tests/stack/`) runs every rule,
+  the three tabs and the move (the access claim and hash the same before and after, and a second
+  start changing nothing) against the local stack, after `dev/prove_team.py`:
+
+  ```sh
+  cd tests && uv run --no-project --with-requirements stack/requirements.txt python -m pytest -q stack
+  ```
+
+  `AUTH_RESTART_KEYCLOAK` is the command that restarts Keycloak (default `docker compose restart keycloak`).
 
 ### A token for storage, from your own machine
 
@@ -665,11 +728,11 @@ five minutes, and carries the person's verified email and, in `access`, their `s
 sustenaut.eu's client and nothing else (a controller's: all of them, not the word `controller`). With
 the scope `offline_access` it can be refreshed for at most a day after signing in; the realm's offline
 sessions are capped at a day, and no other client may ask for one. So a browser's own sessions stay as
-short as they were. A role taken away is gone at the next refresh, and "Remove from all" ends these
+short as they were. A role taken away is gone at the next refresh, and "Remove person" ends these
 sessions with the rest.
 
-The roles are `storage-corpus` and `storage-documents`: a controller declares them once on the access
-page and ticks them like any other. A domain's own client can't have a mapper that names another
+The roles are `storage-corpus` and `storage-documents`: a controller adds them once on the access
+page's permissions tab and puts them in sets like any other. A domain's own client can't have a mapper that names another
 domain (`FamilyClientRules`), and its setting would not be read (`AccessClaimMapper`).
 
 ### Checking access on each request
