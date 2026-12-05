@@ -132,6 +132,12 @@ for email in $members; do
   count=$((count + 1))
 done
 
+# The sets have people now: no longer waiting, so one emptied later shows red, not amber.
+for gid in "${sets[@]}"; do
+  api "$realm/groups/$gid" | jq -c 'del(.attributes["sustenaut.access.waiting"])' |
+    api -X PUT --data @- "$realm/groups/$gid"
+done
+
 id=$(account "$controller")
 if [[ -z "$id" ]]; then
   echo "The controller $controller is switched off: nobody can open the page." >&2

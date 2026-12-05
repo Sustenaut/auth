@@ -2,7 +2,8 @@
 
 Run after the stack is up (auth-proofs runs it after dev/prove_team.py):
 
-  cd tests && uv run --no-project --no-build --with-requirements stack/requirements.lock python -m pytest -q stack
+  python3 -m venv .stack-venv && tests/install-lock .stack-venv/bin/pip tests/stack/requirements.lock
+  cd tests && ../.stack-venv/bin/python -m pytest -q stack
 
 The controller signs in to the access page once, with an emailed code, and keeps that session for
 every scenario; each scenario resets the rest of the team realm through the admin API. The page is
@@ -243,6 +244,19 @@ def clean(api, controller, permissions):
 @given(parsers.parse('the set "{name}" holds "{roles}" with "{people}"'))
 def a_set(api, name, roles, people):
     make_set(api, name, names(roles), names(people), description=f"The {name} set")
+
+
+@given(parsers.parse('an empty set "{name}"'))
+def empty_set(api, name):
+    api.post("/groups", json={"name": name, "attributes": {"description": [f"The {name} set"]}}).raise_for_status()
+
+
+@given(parsers.parse('the set "{name}" holds "{roles}" with "{people}", marked waiting'))
+def a_waiting_set(api, name, roles, people):
+    gid = make_set(api, name, names(roles), names(people), description=f"The {name} set")
+    rep = api.get(f"/groups/{gid}").json()
+    rep["attributes"]["sustenaut.access.waiting"] = ["true"]
+    api.put(f"/groups/{gid}", json=rep).raise_for_status()
 
 
 @given(parsers.parse('"{person}" is in the set "{name}"'))
@@ -648,6 +662,16 @@ def permission_described(controller, role, description, source):
     shown = field.input_value() if field.count() else the_row.locator("td").first.inner_text()
     assert description in shown, shown
     assert the_row.locator(".access-source").inner_text().strip() == source
+
+
+@then(parsers.parse('the set "{name}" is not waiting'))
+def not_waiting(api, name):
+    assert "sustenaut.access.waiting" not in (group(api, name).get("attributes") or {})
+
+
+@then(parsers.parse('"{person}" holds "{roles}" directly'))
+def holds_directly_then(api, person, roles):
+    assert direct(api, person) == sorted(names(roles))
 
 
 @then(parsers.parse('there is no permission "{role}"'))

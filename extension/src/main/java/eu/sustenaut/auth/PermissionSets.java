@@ -261,6 +261,9 @@ final class PermissionSets {
             return "notThere";
         }
         GroupModel named = setNamed(realm, role.getName());
+        if (named == null && sets(realm).size() >= SetRules.MAX_SETS) {
+            return "tooManySets";
+        }
         if (named == null) {
             named = realm.createGroup(role.getName());
             named.setSingleAttribute(DESCRIPTION, role.getDescription() == null ? "" : role.getDescription());
@@ -324,10 +327,13 @@ final class PermissionSets {
      *   <li>Each permission in no set: a set of its name, with the starter description (STARTERS;
      *       empty when unknown), waiting for its first person; the permission gets the same
      *       description and, if it has none, its source. A set of its name that has people already
-     *       is left alone (they would gain it): the permission stays in no set, a warning.
+     *       is left alone (they would gain it): the permission stays in no set, a warning. An empty set of
+     *       its name takes it and is marked waiting (amber).
      *   <li>Each person holding a permission directly: into the set of its name, then the direct
      *       grant goes; only when that set gives nothing the person lacks, else the grant stays
      *       (a warning on the page).
+     *   <li>Each set still marked waiting that has people: no longer waiting, so a set later
+     *       emptied shows red "nobody", not amber.
      * </ol>
      *
      * Each step calls {@code log} with one line (and the page's history gets an admin event).
@@ -355,6 +361,8 @@ final class PermissionSets {
                 named = makeWaiting(realm, role.getName(), starter[0]);
                 log.accept("permission sets: made the set " + role.getName());
                 events.set(named, "made the set " + role.getName() + " for its permission");
+            } else {
+                named.setSingleAttribute(WAITING, "true"); // empty: amber until someone joins, like a set made here
             }
             named.grantRole(role);
             log.accept("permission sets: the set " + role.getName() + " holds " + key(role));
@@ -384,6 +392,13 @@ final class PermissionSets {
                 user.deleteRoleMapping(role);
                 log.accept("permission sets: dropped the direct grant of " + key(role) + " to " + user.getId());
                 events.person(user, "dropped the direct grant of " + role.getName() + " (now through the set " + named.getName() + ")");
+                changes++;
+            }
+        }
+        for (GroupModel set : sets(realm)) {
+            if ("true".equals(set.getFirstAttribute(WAITING)) && people(session, realm, set) > 0) {
+                set.removeAttribute(WAITING); // has people: once emptied it is red, not amber
+                log.accept("permission sets: the set " + set.getName() + " has people; no longer waiting");
                 changes++;
             }
         }

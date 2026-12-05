@@ -652,7 +652,9 @@ are worked out as before: a join or leave changes them, and sites see no differe
   - a new set needs a name, a description, at least one permission and a first person other than
     the controller; at most 100 sets;
   - sets and permissions share one namespace: a new permission whose name names a set joins that
-    set; a set may take a permission's name only if it holds that permission;
+    set (from a registration, a need or the page, even when that set has people, who then hold it
+    too), and a set may take a permission's name only if it holds that permission. The move on
+    start and the direct-grant button never widen a set that has people that way;
   - **Remove person** always works: out of every set, every role (controller too), all sessions
     ended (tokens and refresh tokens stop working at once), the account switched off and stamped
     `sustenaut.removedAt`: the same 30 days and daily job as family removal. **Put back** before then
@@ -713,7 +715,8 @@ are worked out as before: a join or leave changes them, and sites see no differe
   start changing nothing) against the local stack, after `dev/prove_team.py`:
 
   ```sh
-  cd tests && uv run --no-project --no-build --with-requirements stack/requirements.lock python -m pytest -q stack
+  python3 -m venv .stack-venv && tests/install-lock .stack-venv/bin/pip tests/stack/requirements.lock
+  cd tests && ../.stack-venv/bin/python -m pytest -q stack
   ```
 
   `AUTH_RESTART_KEYCLOAK` is the command that restarts Keycloak (default `docker compose restart keycloak`).

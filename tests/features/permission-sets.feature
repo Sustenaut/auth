@@ -216,3 +216,27 @@ Feature: Team access by permission sets
     And "anna" has the permissions "release"
     And every tab warns that the permission "release" is in no set
     And every tab warns that "anna" holds "release" directly
+
+  Scenario: The move puts a permission into an empty set of its name, which then waits amber
+    Given the team realm starts clean, with the permissions "opportunity, release"
+    And the set "opportunity" holds "opportunity" with "anna"
+    And an empty set "release"
+    When Keycloak starts again
+    Then the set "release" holds "release" with nobody
+    And every tab warns that the set "release" has only the controller
+
+  Scenario: The move stops a set with people waiting, so emptying it later shows red
+    Given the team realm starts clean, with the permissions "opportunity, release"
+    And the set "opportunity" holds "opportunity" with "anna"
+    And the set "release" holds "release" with "bob", marked waiting
+    When Keycloak starts again
+    Then the set "release" is not waiting
+    When the controller removes "bob"
+    Then every tab warns that the set "release" has nobody
+
+  Scenario: A direct grant's button makes no set past the 100-set limit
+    Given "carl" holds "release" directly
+    And there are 100 sets
+    When the controller moves the direct grant of "release" to "carl" into its set
+    Then the page says "there are 100 sets already"
+    And "carl" holds "release" directly
