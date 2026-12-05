@@ -5,11 +5,12 @@ It follows the move step by step, as the Java does it, and says so line by line;
 move or the page treat specially is a line starting "ODD:". tests/features/permission-sets.feature
 checks, on the local stack, that the move then does what this printed.
 
-  python3 -I scripts/permission_sets_preview.py SNAPSHOT_DIR STARTERS_JSON
+  python3 -I scripts/permission_sets_preview.py < SNAPSHOT_JSON
 
-The snapshot directory holds realm.json, clients.json ([{domain, client, roles}]) and, per
-group, group-<id>.json ({group, mappings, members, children}) with top.json listing the top-level
-ids, and per person, user-<id>.json ({user, mappings, realm_composite, groups}).
+The snapshot comes on stdin, one JSON object: realm, clients ([{domain, client, roles}]),
+top (the top-level group ids), groups ({id: {group, mappings, members, children}}) and users
+([{user, mappings, realm_composite, groups}]). The starter descriptions are read from the file
+the move reads, beside this repository's extension, never from a path given to it.
 """
 
 from __future__ import annotations
@@ -21,15 +22,6 @@ from pathlib import Path
 WAITING = "sustenaut.access.waiting"
 SOURCE = "sustenaut.access.source"
 MAX_SETS = 100
-
-
-def load(directory: Path) -> dict:
-    read = lambda name: json.loads((directory / name).read_text(encoding="utf-8"))  # noqa: E731
-    groups = {p.name[len("group-"):-len(".json")]: json.loads(p.read_text(encoding="utf-8"))
-              for p in directory.glob("group-*.json")}
-    users = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(directory.glob("user-*.json"))]
-    return {"realm": read("realm.json"), "clients": read("clients.json"), "top": read("top.json"),
-            "groups": groups, "users": users}
 
 
 def plan(snapshot: dict, starters: dict) -> list[str]:
@@ -159,14 +151,14 @@ def plan(snapshot: dict, starters: dict) -> list[str]:
     return out
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) != 3:
-        print(__doc__.strip().splitlines()[0], file=sys.stderr)
-        return 2
-    starters = {k: v for k, v in json.loads(Path(argv[2]).read_text(encoding="utf-8")).items() if not k.startswith("_")}
-    print("\n".join(plan(load(Path(argv[1])), starters)))
+STARTERS = Path(__file__).resolve().parents[1] / "extension" / "src" / "main" / "resources" / "permission-set-starters.json"
+
+
+def main() -> int:
+    starters = {k: v for k, v in json.loads(STARTERS.read_text(encoding="utf-8")).items() if not k.startswith("_")}
+    print("\n".join(plan(json.load(sys.stdin), starters)))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main())

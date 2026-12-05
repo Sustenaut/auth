@@ -64,4 +64,10 @@ for id in $(api "$realm/users?max=1000&briefRepresentation=true" | jq -r '.[].id
     '{user: $u, mappings: $m, realm_composite: [$r[].name], groups: [$g[].id]}' > "$snap/user-$id.json"
 done
 
-python3 -I "$root/scripts/permission_sets_preview.py" "$snap" "$root/extension/src/main/resources/permission-set-starters.json"
+# One JSON object on stdin: the plan reads no path it is given.
+shopt -s nullglob
+jq -n --slurpfile realm "$snap/realm.json" --slurpfile clients "$snap/clients.json" --slurpfile top "$snap/top.json" \
+  --argjson groups "$(jq -s 'map({key: .group.id, value: .}) | from_entries' /dev/null "$snap"/group-*.json)" \
+  --argjson users "$(jq -s '.' /dev/null "$snap"/user-*.json)" \
+  '{realm: $realm[0], clients: $clients[0], top: $top[0], groups: $groups, users: $users}' |
+  python3 -I "$root/scripts/permission_sets_preview.py"
