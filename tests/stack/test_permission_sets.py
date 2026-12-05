@@ -2,7 +2,7 @@
 
 Run after the stack is up (auth-proofs runs it after dev/prove_team.py):
 
-  cd tests && uv run --no-project --with-requirements stack/requirements.txt python -m pytest -q stack
+  cd tests && uv run --no-project --no-build --with-requirements stack/requirements.lock python -m pytest -q stack
 
 The controller signs in to the access page once, with an emailed code, and keeps that session for
 every scenario; each scenario resets the rest of the team realm through the admin API. The page is

@@ -713,7 +713,7 @@ are worked out as before: a join or leave changes them, and sites see no differe
   start changing nothing) against the local stack, after `dev/prove_team.py`:
 
   ```sh
-  cd tests && uv run --no-project --with-requirements stack/requirements.txt python -m pytest -q stack
+  cd tests && uv run --no-project --no-build --with-requirements stack/requirements.lock python -m pytest -q stack
   ```
 
   `AUTH_RESTART_KEYCLOAK` is the command that restarts Keycloak (default `docker compose restart keycloak`).

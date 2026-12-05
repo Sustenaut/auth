@@ -40,7 +40,7 @@
 .access-person.access-active { background: var(--accent-soft); border-color: var(--primary); color: var(--link); }
 .access-person.access-invited { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .access-person.access-removed { background: var(--sunken); color: var(--muted); }
-.access-x { width: 1.4rem; height: 1.4rem; line-height: 1; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-weight: 800; cursor: pointer; }
+.access-x { width: 1.4rem; height: 1.4rem; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-weight: 800; line-height: 1; cursor: pointer; }
 .access-x:hover, .access-x:focus-visible { background: var(--bad-soft); color: var(--bad); }
 .access-badge { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 0 0.45rem; border-radius: 999px; background: var(--primary); color: var(--on-primary); }
 .access-picker select, .access-describe input { padding: 0.25rem 0.4rem; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; font-size: 0.875rem; }

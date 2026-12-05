@@ -152,7 +152,7 @@ jobs:
       - name: Permission sets
         if: matrix.proof == 'team'
         working-directory: tests
-        run: uv run --no-project --with-requirements stack/requirements.txt python -m pytest -q stack
+        run: uv run --no-project --no-build --with-requirements stack/requirements.lock python -m pytest -q stack
 
       - name: Collect the stack's logs
         if: failure()
