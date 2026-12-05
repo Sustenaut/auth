@@ -16,6 +16,7 @@ leaves out (the controller as first person). "Keycloak starts again" runs AUTH_R
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -706,3 +707,47 @@ def history_says(controller, person, text):
 @then("the realm is as it was after the first start")
 def unchanged(api, world):
     assert snapshot(api) == world["before restart"]
+
+
+# ---- the preview --------------------------------------------------------------------------
+
+
+@when("the preview runs")
+def preview_runs(api, world):
+    world["before preview"] = snapshot(api)
+    ran = subprocess.run([str(ROOT / "preview-permission-sets.sh")], cwd=ROOT, capture_output=True, text=True, check=False,
+                         env={**pf.LOCAL_ENV, "KEYCLOAK_ADMIN_URL": pf.KC_ADMIN,
+                              "AUTH_CONFIG_CLIENT_SECRET": pf.ENV["KC_ADMIN_PASSWORD"]})
+    assert ran.returncode == 0, ran.stderr[-600:]
+    world["preview"] = ran.stdout.splitlines()
+
+
+@then("the preview changed nothing")
+def preview_read_only(api, world):
+    assert snapshot(api) == world["before preview"]
+
+
+@then(parsers.parse('the preview prints "{text}"'))
+def preview_prints(world, text):
+    assert any(text in line for line in world["preview"]), "\n".join(world["preview"])
+
+
+@then("the realm is as the preview said")
+def as_previewed(api, world):
+    """The realm before the preview, with each change the preview named, is the realm after the move."""
+    before = world["before preview"]
+    sets = {name: (set(v[0]), set(v[1])) for name, v in before["sets"].items()}
+    direct_now = {e: set(v) for e, v in before["people"].items()}
+    for line in world["preview"]:
+        if m := re.fullmatch(r'make the set (\S+): ".*"', line):
+            sets.setdefault(m[1], (set(), set()))
+        elif m := re.fullmatch(r"the set (\S+) holds \S+/(\S+)", line):
+            sets[m[1]][0].add(m[2])
+        elif m := re.fullmatch(r"(\S+) joins the set (\S+)", line):
+            sets[m[2]][1].add(name_of(m[1]))
+        elif m := re.fullmatch(r"drop (\S+)'s direct grant of \S+/(\S+)", line):
+            direct_now[m[1]].discard(m[2])
+    after = snapshot(api)
+    predicted = {name: (sorted(r), sorted(p)) for name, (r, p) in sets.items()}
+    assert {name: (v[0], v[1]) for name, v in after["sets"].items()} == predicted
+    assert {e: sorted(v) for e, v in direct_now.items()} == after["people"]

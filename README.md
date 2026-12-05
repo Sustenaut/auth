@@ -62,6 +62,7 @@ clients' redirect URIs), so run it in one checkout at a time.
 | `invite-family.sh` | Admin fallback: invites someone to the family realm directly, in neutral words (domains invite their own people). |
 | `remove-family.sh` | Admin fallback: takes a domain's mark off someone (switching the account off if none is left), or deletes the account outright (domains remove their own people). |
 | `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller`, the client `team-access` and admin events for the access page; the client `storage-cli` ([below](#a-token-for-storage-from-your-own-machine)). |
+| `preview-permission-sets.sh` | Read-only: what the move to permission sets would do in the team realm, and any odd data it would meet, before the release reaches it ([below](#the-access-page-who-may-use-which-service)). |
 | `import-team-access.sh` | One time: everyone in `var.team` joins every service role's permission set, the controller (`ACCESS_CONTROLLER`) gets `controller` ([below](#the-access-page-who-may-use-which-service)). |
 | `invite-team.sh` | Until the consumer repositories have switched to the access page, then retired: brings the team realm in line with Terraform's `var.team`: accounts and invitations for new addresses, disabled (and signed out) for removed ones, plus the registrant (`var.team_registrant`). |
 | `admin-api.sh` | Sourced by the invite and import scripts and `remove-family.sh`: the admin client's token, and the admin tunnel to the live server only when `KEYCLOAK_ADMIN_URL` is unset and `SUSTENAUT_SERVER=sustenaut` is set (a given address that does not answer is an error; so a local run or a proof never reaches production). |
@@ -705,7 +706,20 @@ are worked out as before: a join or leave changes them, and sites see no differe
   set and the direct grant goes, unless the set would give them more than they hold (then the grant
   stays, as a warning). Nobody gains or loses anything, so tokens and access hashes stay the same.
   It is idempotent, so later starts change nothing, and it logs one line per set made, membership
-  added and grant dropped, with an admin event for each.
+  added and grant dropped, with an admin event for each. **Before the release reaches a realm,
+  preview it** (read-only, GETs only):
+
+  ```sh
+  SUSTENAUT_SERVER=sustenaut ./with-secrets ./preview-permission-sets.sh
+  ```
+
+  It prints the sets the move would make (with their starter descriptions), who would join which,
+  each direct grant it would drop, and every piece of odd data on a line starting `ODD:` (groups and
+  subgroups already there, a permission whose set of its name already has people, a role with no
+  description, a switched-off account holding a grant, more than 100 sets). It follows the move step
+  by step (`scripts/permission_sets_preview.py`) and reads the same starter descriptions
+  (`extension/src/main/resources/permission-set-starters.json`); a scenario checks, on the local
+  stack, that the move then does exactly what it printed.
 - **History per person**: the realm's admin events, kept a year. The page's changes say who made them; the
   admin API's (the console, the import) say "an admin", the move "the move to permission sets".
 - **Every change** is a POST with a token tied to the user session and, as browsers send it, an `Origin`

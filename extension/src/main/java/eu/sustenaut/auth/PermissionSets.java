@@ -49,20 +49,29 @@ final class PermissionSets {
     static final List<String> SOURCES = List.of("need", "registration", "page");
 
     /**
-     * The sets the one-time move makes for permissions nobody had put in a set, with a starter
-     * description (editable on the page) and, where the role carries none, its source. Roles not
-     * listed get an empty description and the source "registration".
+     * The sets the one-time move makes for permissions nobody had put in a set: per role name, a
+     * starter description (editable on the page) and, where the role carries none, its source.
+     * Kept in permission-set-starters.json, which preview-permission-sets.sh reads too, so the
+     * preview and the move cannot disagree. Roles not listed get an empty description and the
+     * source "registration".
      */
-    static final Map<String, String[]> STARTERS = Map.of(
-            "convergence", new String[] {"Use the convergence engine: runs, approvals, live run pages", "registration"},
-            "docs-reviewers", new String[] {"Sign off docs on the engine's approvals page", "page"},
-            "estimate", new String[] {"Read the estimate models at estimate.sustenaut.eu", "registration"},
-            "notebooks", new String[] {"Read and run the notebooks at notebooks.sustenaut.eu", "registration"},
-            "opportunity", new String[] {"Use the opportunity team site", "registration"},
-            "plan", new String[] {"Read the business plan site at plan.sustenaut.eu", "registration"},
-            "pub", new String[] {"Read the gated publication viewer at pub.sustenaut.eu", "registration"},
-            "release", new String[] {"See release.sustenaut.eu, the repo and release overview", "registration"},
-            "review", new String[] {"Review references at review.sustenaut.eu", "registration"});
+    static final Map<String, String[]> STARTERS = starters();
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, String[]> starters() {
+        try (var in = PermissionSets.class.getResourceAsStream("/permission-set-starters.json")) {
+            Map<String, Object> read = org.keycloak.util.JsonSerialization.readValue(in, Map.class);
+            Map<String, String[]> out = new LinkedHashMap<>();
+            read.forEach((name, value) -> {
+                if (value instanceof Map<?, ?> m) {
+                    out.put(name, new String[] {String.valueOf(m.get("description")), String.valueOf(m.get("source"))});
+                }
+            });
+            return Map.copyOf(out);
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("permission-set-starters.json is missing or not JSON", e);
+        }
+    }
 
     private PermissionSets() {}
 

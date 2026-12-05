@@ -240,3 +240,32 @@ Feature: Team access by permission sets
     When the controller moves the direct grant of "release" to "carl" into its set
     Then the page says "there are 100 sets already"
     And "carl" holds "release" directly
+
+  # The read-only preview of the move, run against the live realm before the release
+
+  Scenario: The preview says beforehand what the move then does, and changes nothing
+    Given the team realm starts clean, with the permissions "opportunity, release, plan, docs-reviewers"
+    And an empty set "plan"
+    And "anna" holds "opportunity, release" directly
+    And "bob" holds "plan" directly
+    When the preview runs
+    Then the preview changed nothing
+    And the preview prints "make the set release: "See release.sustenaut.eu, the repo and release overview""
+    And the preview prints "anna.team@example.org joins the set release"
+    And the preview prints "drop anna.team@example.org's direct grant of sustenaut.eu/release"
+    And the preview prints "ODD: the empty set plan is there already: it takes sustenaut.eu/plan and waits (amber)"
+    And the preview prints "ODD: the group plan is there already"
+    When Keycloak starts again
+    Then the realm is as the preview said
+
+  Scenario: The preview names the odd data the move would leave alone
+    Given the team realm starts clean, with the permissions "opportunity, release"
+    And the set "release" holds "opportunity" with "bob"
+    And the set "release" has a subgroup "night" holding "opportunity" with "carl"
+    And "anna" holds "release" directly
+    When the preview runs
+    Then the preview prints "ODD: sustenaut.eu/release stays in no set: the set release has people (bob.team@example.org), who would gain it"
+    And the preview prints "ODD: keep anna.team@example.org's direct grant of sustenaut.eu/release: no set release holds it"
+    And the preview prints "ODD: release/night is a subgroup"
+    When Keycloak starts again
+    Then the realm is as the preview said
