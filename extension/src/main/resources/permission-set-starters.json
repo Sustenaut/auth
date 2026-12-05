@@ -1,0 +1,55 @@
+{
+  "_comment": "The one-time move to permission sets (PermissionSets.move) and its read-only preview (preview-permission-sets.sh) both read this: each role's starter set description and, where the role carries no source yet (every role before this release), its source: page for one declared by hand on the access page. Roles not listed get an empty description and the source registration.",
+  "convergence": {
+    "description": "Use the convergence engine: runs, approvals, live run pages",
+    "source": "registration"
+  },
+  "data": {
+    "description": "Explore the team's datasets at data.sustenaut.eu",
+    "source": "registration"
+  },
+  "doc-reviewers": {
+    "description": "Sign off docs on the engine's approvals page",
+    "source": "page"
+  },
+  "estimate": {
+    "description": "Read the estimate models at estimate.sustenaut.eu",
+    "source": "registration"
+  },
+  "notebooks": {
+    "description": "Read and run the notebooks at notebooks.sustenaut.eu",
+    "source": "registration"
+  },
+  "observability": {
+    "description": "See observability.sustenaut.eu: trends across the services' calls, signals and alerts",
+    "source": "registration"
+  },
+  "opportunity": {
+    "description": "Use the opportunity team site",
+    "source": "registration"
+  },
+  "plan": {
+    "description": "Read the business plan site at plan.sustenaut.eu",
+    "source": "registration"
+  },
+  "pub": {
+    "description": "Read the gated publication viewer at pub.sustenaut.eu",
+    "source": "registration"
+  },
+  "release": {
+    "description": "See release.sustenaut.eu, the repo and release overview",
+    "source": "registration"
+  },
+  "review": {
+    "description": "Review references at review.sustenaut.eu",
+    "source": "registration"
+  },
+  "storage-corpus": {
+    "description": "Read and write the shared corpus in storage",
+    "source": "registration"
+  },
+  "storage-documents": {
+    "description": "Read and write documents in storage",
+    "source": "registration"
+  }
+}

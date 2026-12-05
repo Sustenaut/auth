@@ -1,7 +1,9 @@
-Feature: register-app.py --site-status
+Feature: register-app.py --site-status, and declaring roles with their descriptions
   Against a stand-in for auth.sustenaut.eu, one scenario per outcome. The site is
   https://site.example.org on the client example.org of the realm team, its redirect
   /oauth2/callback, its logout / and its role "site"; the registration is in state/client.json.
+  A --role is NAME or NAME=DESCRIPTION; the description goes with it to the roles endpoint, which
+  puts a new role in the permission set of its name.
 
   Background:
     Given a scratch directory
@@ -96,3 +98,42 @@ Feature: register-app.py --site-status
     And the file "state/client.json" is readable and writable by its owner alone
     And it does not print "token"
     And it does not print "secret"
+
+  Scenario: A registered site declares its roles with their descriptions
+    Given the "keycloak" service answers "GET /realms/team/clients-registrations/default/example.org" with 200 and:
+      """
+      {"redirectUris": ["https://site.example.org/oauth2/callback"],
+       "attributes": {"post.logout.redirect.uris": "https://site.example.org/"}}
+      """
+    And the "keycloak" service answers "POST /realms/team/app-registration/example.org/roles" with 200 and:
+      """
+      {"roles": ["site", "site:owner"]}
+      """
+    When the site runs again with the roles "site=Use the site" and "site:owner"
+    Then the exit code is 0
+    And the "keycloak" service was sent:
+      """
+      {"roles": [{"name": "site", "description": "Use the site"}, {"name": "site:owner"}], "source": "registration"}
+      """
+
+  Scenario: A need declares its roles as code, which the access page then shows read-only
+    Given the "keycloak" service answers "GET /realms/team/clients-registrations/default/example.org" with 200 and:
+      """
+      {"redirectUris": ["https://site.example.org/oauth2/callback"],
+       "attributes": {"post.logout.redirect.uris": "https://site.example.org/"}}
+      """
+    And the "keycloak" service answers "POST /realms/team/app-registration/example.org/roles" with 200 and:
+      """
+      {"roles": ["site"]}
+      """
+    When the site runs again as a need with the roles "site=Use the site" and "site"
+    Then the exit code is 0
+    And the "keycloak" service was sent:
+      """
+      {"roles": [{"name": "site", "description": "Use the site"}, {"name": "site"}], "source": "need"}
+      """
+
+  Scenario: A role that is not a role's name is refused before anything is asked
+    When the site runs again with the roles "Site=Use it" and "site"
+    Then it is refused, saying "--role takes NAME or NAME=DESCRIPTION"
+    And the "keycloak" service was asked nothing

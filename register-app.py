@@ -24,7 +24,8 @@ Each run moves one step:
                 (not yet -> "waiting" again; expired -> a new request)
   registered    check the client still answers to its registration token,
                 add this site's redirect URIs if it lacks them, and
-                declare its --role service roles (idempotent)             -> "ok"
+                declare its --role service roles (idempotent; NAME or
+                NAME=DESCRIPTION, --role-source need for a deploy need)   -> "ok"
 
 Prints one JSON object on stdout: {"status": ..., "record": {"name", "value"}?, "message"?}.
 Exit 0 for ok/registered, 3 for waiting, 1 for anything else.
@@ -148,13 +149,23 @@ def add_site(client_uri: str, client: dict, rep: dict, redirects: list[str], log
     return ""
 
 
-def declare(auth: str, domain: str, client: dict, roles: list[str]) -> str:
+def parse_role(given: str) -> dict:
+    """--role NAME or --role NAME=DESCRIPTION: {"name"} or {"name", "description"}."""
+    name, _, description = given.partition("=")
+    name, description = name.strip(), description.strip()
+    if not re.fullmatch(r"[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)?", name) or name == "controller":
+        raise SystemExit(f"--role takes NAME or NAME=DESCRIPTION, NAME lower case with an optional :level, not {given!r}")
+    return {"name": name, "description": description} if description else {"name": name}
+
+
+def declare(auth: str, domain: str, client: dict, roles: list[dict], source: str = "registration") -> str:
     """Declares the site's service roles on the client (in a realm that has them); "" or what went wrong."""
     if not roles:
         return ""
-    status, answer = call("POST", f"{auth}/app-registration/{domain}/roles", body={"roles": roles},
+    status, answer = call("POST", f"{auth}/app-registration/{domain}/roles", body={"roles": roles, "source": source},
                           basic=(client["client_id"], client["client_secret"]))
-    return "" if status == 200 else f"declaring the roles {', '.join(roles)} answered HTTP {status}: {answer}"
+    names = ", ".join(r["name"] for r in roles)
+    return "" if status == 200 else f"declaring the roles {names} answered HTTP {status}: {answer}"
 
 
 def state_dir(given: str) -> Path:
@@ -175,7 +186,7 @@ def status(state: Path) -> dict:
 
 
 def site_status(state: Path, auth: str, domain: str, redirects: list[str], logouts: list[str],
-                roles: list[str]) -> tuple[int, list[str]]:
+                roles: list[dict]) -> tuple[int, list[str]]:
     """Whether each of this site's URIs and roles is on the client: (exit code, lines)."""
     client_file = state / "client.json"
     if not client_file.exists():
@@ -197,12 +208,12 @@ def site_status(state: Path, auth: str, domain: str, redirects: list[str], logou
         if status != 200:
             return 2, lines + [f"the client's roles could not be read (HTTP {status})"]
         held = answer.get("roles") or []
-        lines += [f"role {r}: {'present' if r in held else 'missing'}" for r in roles]
+        lines += [f"role {r['name']}: {'present' if r['name'] in held else 'missing'}" for r in roles]
     return (1 if any(line.endswith(": missing") for line in lines) else 0), lines
 
 
 def step(state: Path, auth: str, domain: str, name: str, redirects: list[str], logouts: list[str],
-         roles: list[str]) -> tuple[int, dict]:
+         roles: list[dict], source: str = "registration") -> tuple[int, dict]:
     client_file, waiting_file = state / "client.json", state / "registration.json"
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
 
@@ -217,7 +228,7 @@ def step(state: Path, auth: str, domain: str, name: str, redirects: list[str], l
                        f"deleted. To register anew, remove {client_file} and run again."}
         if rep.get("registrationAccessToken"):  # Keycloak may hand out a new one
             client["registration_access_token"] = rep["registrationAccessToken"]
-        problem = declare(auth, domain, client, roles) or add_site(client_uri, client, rep, redirects, logouts)
+        problem = declare(auth, domain, client, roles, source) or add_site(client_uri, client, rep, redirects, logouts)
         save(client_file, client)
         if problem:
             return 1, {"status": "error", "message": problem}
@@ -237,7 +248,7 @@ def step(state: Path, auth: str, domain: str, name: str, redirects: list[str], l
         if status == 200:
             save(client_file, answer)
             waiting_file.unlink()
-            problem = declare(auth, domain, answer, roles)  # a later run may name more than the request did
+            problem = declare(auth, domain, answer, roles, source)  # a later run may name more than the request did
             if problem:
                 return 1, {"status": "error", "message": problem}
             return 0, {"status": "registered", "client_id": answer["client_id"]}
@@ -267,22 +278,27 @@ def main() -> int:
     parser.add_argument("--redirect", action="append", required=True, help="a redirect URI of this site (repeatable)")
     parser.add_argument("--logout", action="append", default=[], help="a post-logout redirect URI (repeatable)")
     parser.add_argument("--role", action="append", default=[],
-                        help="a service role this site understands (repeatable; realms with service roles)")
+                        help="a service role this site understands, NAME or NAME=DESCRIPTION (repeatable; realms "
+                             "with service roles); a new one joins the permission set of its name")
+    parser.add_argument("--role-source", choices=["registration", "need"], default="registration",
+                        help="who declares the roles: this registration (default), or a deploy need, whose "
+                             "descriptions the access page then shows read-only")
     parser.add_argument("--status", action="store_true",
                         help="say which step is next, from --state-dir alone, and change nothing")
     parser.add_argument("--site-status", action="store_true",
                         help="say whether this site's redirect and logout URIs and roles are on the client")
     args = parser.parse_args()
+    roles = [parse_role(r) for r in args.role]
     if args.site_status:
         code, lines = site_status(state_dir(args.state_dir), args.auth.rstrip("/"), args.domain,
-                                  args.redirect, args.logout, args.role)
+                                  args.redirect, args.logout, roles)
         print("\n".join(lines))
         return code
     if args.status:
         print(json.dumps(status(state_dir(args.state_dir))))
         return 0
     code, result = step(state_dir(args.state_dir), args.auth.rstrip("/"), args.domain, args.name or args.domain,
-                        args.redirect, args.logout, args.role)
+                        args.redirect, args.logout, roles, args.role_source)
     print(json.dumps(result))
     return code
 

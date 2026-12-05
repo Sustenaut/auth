@@ -34,3 +34,24 @@ def site_status(ctx, monkeypatch, name):
 def owner_alone(ctx, path):
     mode = (ctx.directory / path).stat().st_mode & 0o777
     assert mode == 0o600, oct(mode)
+
+
+@when(parsers.parse('the site runs again with the roles "{first}" and "{second}"'))
+def site_runs(ctx, monkeypatch, first, second):
+    """register-app.py's main, a registered site's later run, with two --role."""
+    run_again(ctx, monkeypatch, [first, second], [])
+
+
+@when(parsers.parse('the site runs again as a need with the roles "{first}" and "{second}"'))
+def need_runs(ctx, monkeypatch, first, second):
+    run_again(ctx, monkeypatch, [first, second], ["--role-source", "need"])
+
+
+def run_again(ctx, monkeypatch, roles, extra):
+    auth = os.environ["KEYCLOAK_URL"] + "/realms/team"
+    args = ["register-app.py", "--state-dir", str(ctx.directory / "state"), "--auth", auth, "--domain", "example.org",
+            "--redirect", f"{SITE}/oauth2/callback", "--logout", f"{SITE}/", *extra]
+    for role in roles:
+        args += ["--role", role]
+    monkeypatch.setattr(sys, "argv", args)
+    ctx.attempt(lambda: sys.exit(app.main()))

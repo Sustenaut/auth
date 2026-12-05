@@ -128,18 +128,70 @@ final class TeamAccess {
         }
     }
 
-    /** Adds the roles the client lacks (and its mapper). Refuses what is not a role's name, or too many. */
-    static void declare(ClientModel client, List<String> roles) {
-        for (String role : roles) {
+    /** A role a site, a need or an admin declares: its name and, optionally, its description. */
+    record Declared(String name, String description) {}
+
+    /**
+     * Roles as an API takes them: each a name, or {"name", "description"}. Refuses what is not a
+     * role's name or a plain-text description.
+     */
+    static List<Declared> parse(Object value) {
+        List<Declared> out = new ArrayList<>();
+        if (!(value instanceof List<?> list)) {
+            return out;
+        }
+        for (Object o : list) {
+            String name;
+            String description = null;
+            if (o instanceof String s) {
+                name = s.trim();
+            } else if (o instanceof Map<?, ?> m && m.get("name") instanceof String s) {
+                name = s.trim();
+                description = m.get("description") instanceof String d ? d.strip() : null;
+            } else {
+                throw new IllegalArgumentException("roles: each is a name or {\"name\", \"description\"}");
+            }
+            if (!validRole(name)) {
+                throw new IllegalArgumentException("roles: lower case names, an optional :level, not " + CONTROLLER + ": " + name);
+            }
+            if (SetRules.description(description, false) != null) {
+                throw new IllegalArgumentException("roles: a description is plain text, up to "
+                        + SetRules.MAX_DESCRIPTION + " characters: " + name);
+            }
+            out.add(new Declared(name, description == null || description.isEmpty() ? null : description));
+        }
+        return out;
+    }
+
+    static List<Declared> named(List<String> names) {
+        return names.stream().map(n -> new Declared(n, null)).toList();
+    }
+
+    /**
+     * Adds the roles the client lacks (and its mapper), with their descriptions and where they came
+     * from (PermissionSets.SOURCE: need or registration). On a domain's client, each new role joins
+     * the set of its name, made if missing (PermissionSets.joinOwnSet); a pending request's roles do
+     * so once it is approved. Refuses what is not a role's name, or too many.
+     */
+    static void declare(ClientModel client, List<Declared> roles, String source) {
+        List<String> names = roles.stream().map(Declared::name).distinct().toList();
+        for (String role : names) {
             if (!validRole(role)) {
                 throw new IllegalArgumentException("roles: lower case names, an optional :level, not " + CONTROLLER + ": " + role);
             }
         }
-        if (client.getRolesStream().map(RoleModel::getName).filter(r -> !roles.contains(r)).count()
-                + roles.stream().distinct().count() > MAX_ROLES) {
+        if (client.getRolesStream().map(RoleModel::getName).filter(r -> !names.contains(r)).count()
+                + names.size() > MAX_ROLES) {
             throw new IllegalArgumentException("roles: at most " + MAX_ROLES + " on a client");
         }
-        roles.stream().filter(r -> client.getRole(r) == null).forEach(client::addRole);
+        boolean live = "active".equals(client.getAttribute(STATE)) || DECLARED.equals(client.getAttribute(STATE));
+        for (Declared declared : roles) {
+            RoleModel role = client.getRole(declared.name()) != null ? client.getRole(declared.name()) : client.addRole(declared.name());
+            PermissionSets.declared(role, declared.description(), source);
+            if (live) {
+                PermissionSets.joinOwnSet(client.getRealm(), role, role.getDescription());
+            }
+        }
         ensureMapper(client);
     }
 
@@ -172,17 +224,36 @@ final class TeamAccess {
                 .orElse(null);
     }
 
-    /** Who holds which of the client's roles: role name to user ids, before the client goes. */
-    static Map<String, List<String>> holders(KeycloakSession session, RealmModel realm, ClientModel client) {
-        Map<String, List<String>> out = new LinkedHashMap<>();
-        client.getRolesStream().forEach(role -> out.put(role.getName(),
-                session.users().getRoleMembersStream(realm, role).map(UserModel::getId).toList()));
-        return out;
+    /** Who holds which of the client's roles, before the client goes: people directly, sets, and what the role said of itself. */
+    record Holders(Map<String, List<String>> users, Map<String, List<String>> groups, Map<String, Map<String, String>> about) {}
+
+    static Holders holders(KeycloakSession session, RealmModel realm, ClientModel client) {
+        Map<String, List<String>> users = new LinkedHashMap<>();
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        Map<String, Map<String, String>> about = new LinkedHashMap<>();
+        client.getRolesStream().forEach(role -> {
+            users.put(role.getName(), session.users().getRoleMembersStream(realm, role).map(UserModel::getId).toList());
+            groups.put(role.getName(), session.groups().getGroupsStream(realm)
+                    .filter(g -> g.hasDirectRole(role)).map(org.keycloak.models.GroupModel::getId).toList());
+            Map<String, String> said = new HashMap<>();
+            if (role.getDescription() != null) said.put("description", role.getDescription());
+            if (role.getFirstAttribute(PermissionSets.SOURCE) != null) said.put("source", role.getFirstAttribute(PermissionSets.SOURCE));
+            about.put(role.getName(), said);
+        });
+        return new Holders(users, groups, about);
     }
 
-    /** A new registration takes over what the client before it held: its roles, and who holds them. */
-    static void carryOver(KeycloakSession session, RealmModel realm, Map<String, List<String>> holders, ClientModel client) {
-        holders.forEach((name, users) -> {
+    static Holders noHolders() {
+        return new Holders(Map.of(), Map.of(), Map.of());
+    }
+
+    /**
+     * A new registration takes over what the client before it held: its roles, who holds them
+     * (sets, and anyone directly), their descriptions and sources where the registration gave none.
+     * Then every role of the client is in a set (PermissionSets.joinOwnSet).
+     */
+    static void carryOver(KeycloakSession session, RealmModel realm, Holders holders, ClientModel client) {
+        holders.users().forEach((name, users) -> {
             RoleModel role = client.getRole(name) != null ? client.getRole(name) : client.addRole(name);
             for (String id : users) {
                 UserModel user = session.users().getUserById(realm, id);
@@ -190,6 +261,22 @@ final class TeamAccess {
                     user.grantRole(role);
                 }
             }
+            for (String id : holders.groups().getOrDefault(name, List.of())) {
+                org.keycloak.models.GroupModel group = realm.getGroupById(id);
+                if (group != null && !group.hasDirectRole(role)) {
+                    group.grantRole(role);
+                }
+            }
+            Map<String, String> said = holders.about().getOrDefault(name, Map.of());
+            if ((role.getDescription() == null || role.getDescription().isBlank()) && said.get("description") != null) {
+                role.setDescription(said.get("description"));
+            }
+            if ("need".equals(said.get("source")) || role.getFirstAttribute(PermissionSets.SOURCE) == null && said.get("source") != null) {
+                role.setSingleAttribute(PermissionSets.SOURCE, said.get("source"));
+            }
         });
+        if (enabled(realm)) {
+            client.getRolesStream().toList().forEach(role -> PermissionSets.joinOwnSet(realm, role, role.getDescription()));
+        }
     }
 }
