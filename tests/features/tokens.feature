@@ -30,4 +30,4 @@ Feature: A person's token from their own machine, for one of our services
     When "bob" signs in on their machine with "convergence-cli"
     And "bob" leaves the set "docs-reviewers"
     And the token is refreshed
-    Then its access claim is ""
+    Then its access claim is empty

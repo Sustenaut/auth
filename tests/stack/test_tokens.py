@@ -51,3 +51,8 @@ def token_for(world, audience, client):
 @then(parsers.parse('its access claim is "{roles}"'))
 def access_claim(world, roles):
     assert _claims(world).get("access") == names(roles), _claims(world).get("access")
+
+
+@then("its access claim is empty")
+def access_claim_empty(world):
+    assert _claims(world).get("access") == [], _claims(world).get("access")
