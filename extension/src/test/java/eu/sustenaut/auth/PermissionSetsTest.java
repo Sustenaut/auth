@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
 
-/** The starter table the move reads, shared with preview-permission-sets.sh. */
+/** The starter table the move reads, shared with export-access.sh --preview. */
 class PermissionSetsTest {
 
     @Test

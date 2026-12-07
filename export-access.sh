@@ -1,21 +1,33 @@
 #!/usr/bin/env bash
-# Before the release with permission sets reaches a realm: what its one-time move
-# (PermissionSets.move, on Keycloak's first start) would do there, and any odd data it would
-# meet. Read-only: GETs through the admin API, nothing else. It prints the sets it would make
-# (with their starter descriptions), each person who would join one, each direct grant it would
-# drop, and every line the move or the page treat specially, each starting "ODD:" (groups and
-# subgroups already there, a permission whose set of its name already has people, a role with no
-# description, a switched-off account holding a grant, more than 100 sets, ...). The plan itself
-# is scripts/permission_sets_preview.py, which follows the Java step by step; the starter
-# descriptions come from the same file the move reads.
+# The team realm's access as it stands, written as release-state's access block (version 1,
+# pubdeploy's access.py): the controllers, each set with its description and permissions, and
+# each person by address with their sets. It is the first org config, so nobody's access
+# changes on the day the access converger takes over. Read-only: GETs through the admin API,
+# nothing else. The block goes to stdout; to stderr, a line per thing it does not keep or that a
+# person should look at ("NOTE:" or "ODD:"): switched-off accounts, direct grants, subgroups,
+# permissions made by hand on the page (kept in their sets as org config), and a count. The
+# export itself is scripts/access_export.py.
 #
-#   SUSTENAUT_SERVER=sustenaut ./with-secrets ./preview-permission-sets.sh
+#   SUSTENAUT_SERVER=sustenaut ./with-secrets ./export-access.sh > access.json
+#
+# With --preview it prints instead what the one-time move to permission sets
+# (PermissionSets.move, on Keycloak's first start) would do in a realm that has not had it,
+# and any odd data it would meet, each such line starting "ODD:" (scripts/permission_sets_preview.py,
+# which follows the Java step by step; the starter descriptions come from the file the move
+# reads):
+#
+#   SUSTENAUT_SERVER=sustenaut ./with-secrets ./export-access.sh --preview
 #
 # It talks to the admin API as admin-api.sh says, so it reaches production only when asked to by
 # name. Locally: KEYCLOAK_ADMIN_URL=http://localhost:8180 AUTH_CONFIG_CLIENT_SECRET=<KC_ADMIN_PASSWORD>.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")" && pwd)"
+case "${1:-}" in
+  "") plan=access_export.py ;;
+  --preview) plan=permission_sets_preview.py ;;
+  *) echo "usage: $0 [--preview]" >&2; exit 2 ;;
+esac
 realm_name=${ACCESS_REALM:-team}
 # shellcheck source=admin-api.sh
 . "$root/admin-api.sh"
@@ -73,5 +85,5 @@ jq -n --slurpfile realm "$snap/realm.json" --slurpfile clients "$snap/clients.js
   --argjson groups "$(jq -s 'map({key: .group.id, value: .}) | from_entries' /dev/null "$snap"/group-*.json)" \
   --argjson users "$(jq -s '.' /dev/null "$snap"/user-*.json)" \
   '{realm: $realm[0], clients: $clients[0], top: $top[0], groups: $groups, users: $users}' |
-  python3 -I "$root/scripts/permission_sets_preview.py"
+  python3 -I "$root/scripts/$plan"
 )
