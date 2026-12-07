@@ -62,7 +62,7 @@ clients' redirect URIs), so run it in one checkout at a time.
 | `invite-family.sh` | Admin fallback: invites someone to the family realm directly, in neutral words (domains invite their own people). |
 | `remove-family.sh` | Admin fallback: takes a domain's mark off someone (switching the account off if none is left), or deletes the account outright (domains remove their own people). |
 | `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller`, the client `team-access` and admin events for the access page; the clients `storage-cli` ([below](#a-token-for-storage-from-your-own-machine)) and `convergence-cli` ([below](#a-token-for-the-convergence-engine-from-your-own-machine)). |
-| `preview-permission-sets.sh` | Read-only: what the move to permission sets would do in the team realm, and any odd data it would meet, before the release reaches it ([below](#the-access-page-who-may-use-which-service)). |
+| `export-access.sh` | Read-only: the team realm's access as release-state's `access` block (the first org config), with a note per thing it does not keep; with `--preview`, what the move to permission sets would do in a realm that has not had it ([below](#the-access-page-who-may-use-which-service)). |
 | `import-team-access.sh` | One time: everyone in `var.team` joins every service role's permission set, the controller (`ACCESS_CONTROLLER`) gets `controller` ([below](#the-access-page-who-may-use-which-service)). |
 | `invite-team.sh` | Until the consumer repositories have switched to the access page, then retired: brings the team realm in line with Terraform's `var.team`: accounts and invitations for new addresses, disabled (and signed out) for removed ones, plus the registrant (`var.team_registrant`). |
 | `admin-api.sh` | Sourced by the invite and import scripts and `remove-family.sh`: the admin client's token, and the admin tunnel to the live server only when `KEYCLOAK_ADMIN_URL` is unset and `SUSTENAUT_SERVER=sustenaut` is set (a given address that does not answer is an error; so a local run or a proof never reaches production). |
@@ -710,7 +710,7 @@ are worked out as before: a join or leave changes them, and sites see no differe
   preview it** (read-only, GETs only):
 
   ```sh
-  SUSTENAUT_SERVER=sustenaut ./with-secrets ./preview-permission-sets.sh
+  SUSTENAUT_SERVER=sustenaut ./with-secrets ./export-access.sh --preview
   ```
 
   It prints the sets the move would make (with their starter descriptions), who would join which,
@@ -720,6 +720,21 @@ are worked out as before: a join or leave changes them, and sites see no differe
   by step (`scripts/permission_sets_preview.py`) and reads the same starter descriptions
   (`extension/src/main/resources/permission-set-starters.json`); a scenario checks, on the local
   stack, that the move then does exactly what it printed.
+- **The access block, from the live realm.** Who may use what becomes release-state's `access`
+  block (pubdeploy's `access.py`), which the access converger applies. Its first version is the
+  realm as it stands, so nobody's access changes on the day (read-only, GETs only):
+
+  ```sh
+  SUSTENAUT_SERVER=sustenaut ./with-secrets ./export-access.sh > access.json
+  ```
+
+  It writes `{"access": {...}}`: the controllers; each set with its description and every
+  permission it holds (the block only adds to the sets the needs make, so a set made by hand,
+  holding a permission no need declares yet, is org config like any other); each person whose
+  account is on, by address in lower case, with their sets. A controller is in no set. On stderr,
+  a `NOTE:` or `ODD:` line per thing it does not keep or that needs a look (switched-off accounts,
+  direct grants, subgroups, permissions made by hand, a set name the block does not take), and a
+  count. `scripts/access_export.py` is the export, tested in `tests/features/access-export.feature`.
 - **History per person**: the realm's admin events, kept a year. The page's changes say who made them; the
   admin API's (the console, the import) say "an admin", the move "the move to permission sets".
 - **Every change** is a POST with a token tied to the user session and, as browsers send it, an `Origin`

@@ -1,5 +1,5 @@
 """What the one-time move to permission sets (PermissionSets.move) would do, from a snapshot of
-the team realm taken through the admin API (preview-permission-sets.sh), changing nothing.
+the team realm taken through the admin API (export-access.sh --preview), changing nothing.
 
 It follows the move step by step, as the Java does it, and says so line by line; anything the
 move or the page treat specially is a line starting "ODD:". tests/features/permission-sets.feature
