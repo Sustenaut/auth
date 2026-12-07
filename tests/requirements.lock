@@ -260,10 +260,10 @@ pluggy==1.7.0 \
     --hash=sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8
 pubdeploy @ https://github.com/Sustenaut/pubdeploy/releases/download/v0.13.0/pubdeploy-0.13.0-py3-none-any.whl \
     --hash=sha256:ccc392905032f2ed68d7771a9a26001c4db344f4bc6704f4b5362233f989509a
-pubint==0.23.2 \
-    --hash=sha256:38210e502cb5f818cfee11c361a9f14d269ec52b90697cc68e935abb228b0bee
-pubrules==0.54.2 \
-    --hash=sha256:4258fe2bc8fed2ca99851e7b9dd15b6ce231979d4d469d71937c3b553eb32af1
+pubint==0.23.5 \
+    --hash=sha256:8bceaf3ded638e269e74e6dc8e55ab1c11b865cd53ef2b4707082138d8240a95
+pubrules==0.54.3 \
+    --hash=sha256:2b7ef0cbf7a2df094efaa7a27bb988f69f16917ce43de0a96934146ecf159cb5
 pubsec @ https://github.com/Sustenaut/pubsec/releases/download/v0.6.1/pubsec-0.6.1-py3-none-any.whl \
     --hash=sha256:e4864da64905775bc426483c6a8c723df0a315a8c3283ab4f2e6190fa6b93c96
 pubtestrules==0.4.0 \
