@@ -70,6 +70,11 @@ final class TeamAccess {
         return prefix == null || prefix.isEmpty() ? List.of() : claim.stream().filter(r -> r.startsWith(prefix)).toList();
     }
 
+    /** Every role of a claim, without the word "controller": a controller's is all of the client's roles. */
+    static List<String> all(List<String> claim) {
+        return claim.stream().filter(r -> !CONTROLLER.equals(r)).toList();
+    }
+
     /** The claim of this person on this client, as it stands. */
     static List<String> claimOf(ClientModel client, UserModel user) {
         RoleModel controller = client.getRealm().getRole(CONTROLLER);

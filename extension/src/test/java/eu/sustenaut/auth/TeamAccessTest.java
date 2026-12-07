@@ -32,6 +32,14 @@ class TeamAccessTest {
     }
 
     @Test
+    void everyRoleButTheWordController() {
+        assertEquals(List.of("convergence", "docs-reviewers", "storage-corpus"),
+                TeamAccess.all(List.of("controller", "convergence", "docs-reviewers", "storage-corpus")));
+        assertEquals(List.of(), TeamAccess.all(List.of("controller")));
+        assertEquals(List.of(), TeamAccess.all(List.of()));
+    }
+
+    @Test
     void theStateHash() {
         List<String> state = List.of(TeamAccess.stateLine("a", true, 0, List.of("opportunity")),
                 TeamAccess.stateLine("b", false, 7, List.of()));
