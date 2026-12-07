@@ -61,7 +61,7 @@ clients' redirect URIs), so run it in one checkout at a time.
 | `realm/family.json` | The family realm: invite only, an emailed link and code (or a passkey), 30-day remembered sessions, domain registration by DNS (allowed domains, re-check interval, alert address, DNSSEC trust anchors), the device-flow client `app-registration`, client registration policies, SMTP through mailbox.org, account console off. No app clients of its own: domains register theirs. |
 | `invite-family.sh` | Admin fallback: invites someone to the family realm directly, in neutral words (domains invite their own people). |
 | `remove-family.sh` | Admin fallback: takes a domain's mark off someone (switching the account off if none is left), or deletes the account outright (domains remove their own people). |
-| `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller`, the client `team-access` and admin events for the access page; the client `storage-cli` ([below](#a-token-for-storage-from-your-own-machine)). |
+| `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller`, the client `team-access` and admin events for the access page; the clients `storage-cli` ([below](#a-token-for-storage-from-your-own-machine)) and `convergence-cli` ([below](#a-token-for-the-convergence-engine-from-your-own-machine)). |
 | `preview-permission-sets.sh` | Read-only: what the move to permission sets would do in the team realm, and any odd data it would meet, before the release reaches it ([below](#the-access-page-who-may-use-which-service)). |
 | `import-team-access.sh` | One time: everyone in `var.team` joins every service role's permission set, the controller (`ACCESS_CONTROLLER`) gets `controller` ([below](#the-access-page-who-may-use-which-service)). |
 | `invite-team.sh` | Until the consumer repositories have switched to the access page, then retired: brings the team realm in line with Terraform's `var.team`: accounts and invitations for new addresses, disabled (and signed out) for removed ones, plus the registrant (`var.team_registrant`). |
@@ -744,13 +744,24 @@ secret and no other grant. Its access token is for the audience `storage.sustena
 five minutes, and carries the person's verified email and, in `access`, their `storage-*` roles on
 sustenaut.eu's client and nothing else (a controller's: all of them, not the word `controller`). With
 the scope `offline_access` it can be refreshed for at most a day after signing in; the realm's offline
-sessions are capped at a day, and no other client may ask for one. So a browser's own sessions stay as
+sessions are capped at a day, and no other client but `convergence-cli` may ask for one. So a browser's own sessions stay as
 short as they were. A role taken away is gone at the next refresh, and "Remove person" ends these
 sessions with the rest.
 
 The roles are `storage-corpus` and `storage-documents`: a controller adds them once on the access
 page's permissions tab and puts them in sets like any other. A domain's own client can't have a mapper that names another
 domain (`FamilyClientRules`), and its setting would not be read (`AccessClaimMapper`).
+
+### A token for the convergence engine, from your own machine
+
+`convergence-cli` (`realm/team.json`) is `storage-cli`'s twin for convergence.sustenaut.eu: the same
+flows, back to `http://127.0.0.1:<any port>/callback` or by device, no secret and no other grant, five
+minutes, refreshed for at most a day. Its access token is for the audience
+`https://convergence.sustenaut.eu` alone, and its `access` carries every role the person holds on
+sustenaut.eu's client, whatever its name (its mapper's `access.all`; a controller's: all of them, still
+not the word `controller`). The engine lets a member of a gate's group read that gate, and who decided
+it, with this token, so `pubdoc approve` can copy the decisions into the version it signs. A role taken
+away is gone at the next refresh.
 
 ### Checking access on each request
 

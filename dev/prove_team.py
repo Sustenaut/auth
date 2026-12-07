@@ -38,6 +38,9 @@ In the order the service goes live:
 7. A token for storage from a person's own machine (the client storage-cli): its audience, five
    minutes, the access claim's storage roles alone, a day's session, roles and accounts taken away,
    and what it refuses.
+8. A token for the convergence engine from a person's own machine (the client convergence-cli):
+   its audience, every role held on sustenaut.eu (still not the word controller) while storage-cli's
+   stays storage roles alone, a role taken away gone at the refresh, PKCE and loopback only.
 
   uv run dev/prove_team.py     # stack must be up: podman compose up -d (podman, for oauth2-proxy)
 """
@@ -1248,6 +1251,8 @@ STORAGE_CALLBACK = "http://127.0.0.1:8897/callback"  # nothing listens: the addr
 class StorageSignIn(Opportunity):
     """The storage command's side of the code flow: a loopback address on any port, PKCE, no secret."""
 
+    client = STORAGE_CLIENT
+
     def _seen(self, request):
         if request.url.startswith(STORAGE_CALLBACK) and urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get("state") == [self.state]:
             self.landed = request.url
@@ -1258,7 +1263,7 @@ class StorageSignIn(Opportunity):
         self.verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
         page.goto(f"{REALM}/protocol/openid-connect/auth?" + urllib.parse.urlencode({
-            "client_id": STORAGE_CLIENT, "response_type": "code", "scope": "openid email offline_access",
+            "client_id": self.client, "response_type": "code", "scope": "openid email offline_access",
             "redirect_uri": redirect, "state": self.state, "code_challenge": challenge, "code_challenge_method": "S256"}))
 
     def tokens(self, page, wait: float = 20) -> dict | None:
@@ -1271,7 +1276,7 @@ class StorageSignIn(Opportunity):
         code = urllib.parse.parse_qs(urllib.parse.urlparse(self.landed).query)["code"][0]
         return httpx.post(f"{REALM}/protocol/openid-connect/token", data={
             "grant_type": "authorization_code", "code": code, "redirect_uri": STORAGE_CALLBACK,
-            "client_id": STORAGE_CLIENT, "code_verifier": self.verifier}).raise_for_status().json()
+            "client_id": self.client, "code_verifier": self.verifier}).raise_for_status().json()
 
 
 def storage_tokens(browser, email: str) -> dict:
@@ -1357,6 +1362,84 @@ def storage_sign_in(api: httpx.Client, browser) -> None:
         api.delete(f"/clients/{held}/roles/{name}").raise_for_status()
 
 
+CONVERGENCE_CLIENT = "convergence-cli"
+CONVERGENCE_AUDIENCE = "https://convergence.sustenaut.eu"
+
+
+class ConvergenceSignIn(StorageSignIn):
+    """pubdoc approve's side of the code flow, for the engine: the same as storage's, its own client."""
+
+    client = CONVERGENCE_CLIENT
+
+
+def convergence_tokens(browser, email: str) -> dict:
+    context = browser.new_context()
+    site, page = ConvergenceSignIn(context), context.new_page()
+    site.start(page)
+    code_in(page, email)
+    return site.tokens(page) or {}
+
+
+def convergence_sign_in(api: httpx.Client, browser) -> None:
+    """A token for convergence.sustenaut.eu, for a person at their own machine (the client
+    convergence-cli): every role they hold on sustenaut.eu, so the engine lets a member of a
+    gate's group read it."""
+    held = pf.client_rep(api, DOMAIN)["id"]
+    for name in ("docs-reviewers", "storage-docs-review"):
+        made = api.post(f"/clients/{held}/roles", json={"name": name})
+        if made.status_code != 409:  # already there is as good
+            made.raise_for_status()
+    reviewers = api.get(f"/clients/{held}/roles/docs-reviewers").json()
+    review = api.get(f"/clients/{held}/roles/storage-docs-review").json()
+    opportunity = api.get(f"/clients/{held}/roles/opportunity").json()
+    bob = user(api, BOB)
+    api.put(f"/users/{bob['id']}", json={**bob, "enabled": True}).raise_for_status()
+    api.post(f"/users/{bob['id']}/role-mappings/clients/{held}", json=[reviewers, review, opportunity]).raise_for_status()
+
+    tokens = convergence_tokens(browser, BOB)
+    claims = jwt_claims(tokens["access_token"]) if tokens else {}
+    audience = claims.get("aud") if isinstance(claims.get("aud"), list) else [claims.get("aud")]
+    check("convergence-cli: the access token is for convergence.sustenaut.eu and no other service, from this "
+          "client, with a verified email, for five minutes",
+          audience == [CONVERGENCE_AUDIENCE] and claims.get("azp") == CONVERGENCE_CLIENT and claims.get("iss") == REALM
+          and claims.get("email") == BOB and claims.get("email_verified") is True
+          and claims.get("exp", 0) - claims.get("iat", 0) == 300,
+          json.dumps({k: claims.get(k) for k in ("aud", "azp", "iss", "email", "email_verified", "iat", "exp")}))
+    check("...its access claim: every role they hold on sustenaut.eu, whatever its name",
+          claims.get("access") == ["docs-reviewers", "opportunity", "storage-docs-review"], json.dumps(claims.get("access")))
+    storage = storage_tokens(browser, BOB)
+    check("...while storage-cli's token for the same person still carries the storage roles alone",
+          jwt_claims(storage["access_token"]).get("access") == ["storage-docs-review"] if storage else False,
+          json.dumps(jwt_claims(storage["access_token"]).get("access") if storage else None))
+    api.request("DELETE", f"/users/{bob['id']}/role-mappings/clients/{held}", json=[reviewers]).raise_for_status()
+    after = httpx.post(f"{REALM}/protocol/openid-connect/token", data={
+        "grant_type": "refresh_token", "client_id": CONVERGENCE_CLIENT, "refresh_token": tokens.get("refresh_token", "")})
+    check("...a role taken away is gone at the next refresh", after.status_code == 200
+          and jwt_claims(after.json()["access_token"]).get("access") == ["opportunity", "storage-docs-review"],
+          after.text[:160])
+
+    d_tokens = convergence_tokens(browser, CONTROLLER)
+    d_access = jwt_claims(d_tokens["access_token"]).get("access") if d_tokens else None
+    check("...a controller's: every role of sustenaut.eu, and not the word controller",
+          isinstance(d_access, list) and "controller" not in d_access
+          and {"docs-reviewers", "opportunity", "storage-docs-review"} <= set(d_access), json.dumps(d_access))
+
+    ask = {"client_id": CONVERGENCE_CLIENT, "response_type": "code", "scope": "openid", "state": "x"}
+    endpoint = f"{REALM}/protocol/openid-connect/auth"
+    elsewhere = httpx.get(endpoint, params={**ask, "redirect_uri": "https://evil.example/callback",
+                                            "code_challenge": "x" * 43, "code_challenge_method": "S256"})
+    no_pkce = httpx.get(endpoint, params={**ask, "redirect_uri": STORAGE_CALLBACK})
+    password = httpx.post(f"{REALM}/protocol/openid-connect/token", data={
+        "grant_type": "password", "client_id": CONVERGENCE_CLIENT, "username": BOB, "password": "x"})
+    check("...it answers only on the machine itself, only with PKCE, and has no password grant",
+          elsewhere.status_code == 400 and no_pkce.status_code == 302
+          and "error=invalid_request" in no_pkce.headers.get("location", "") and password.status_code in (400, 401),
+          f"{elsewhere.status_code} {no_pkce.status_code} {password.status_code}")
+    api.request("DELETE", f"/users/{bob['id']}/role-mappings/clients/{held}", json=[review, opportunity]).raise_for_status()
+    for name in ("docs-reviewers", "storage-docs-review"):
+        api.delete(f"/clients/{held}/roles/{name}").raise_for_status()
+
+
 def removal(api: httpx.Client, browser, anna_phone) -> None:
     context, site, page = anna_phone
     site.start(page)  # anna still has a Keycloak session here: straight through
@@ -1432,6 +1515,8 @@ def main() -> int:
         the_gate(admin(), browser, d_page)
         # 7. A person's token for storage, from their own machine (while the domain has its client).
         storage_sign_in(admin(), browser)
+        # 8. A person's token for the engine, to read a gate of a group they are in.
+        convergence_sign_in(admin(), browser)
         what_survives(admin(), browser, d_page)
         browser.close()
 

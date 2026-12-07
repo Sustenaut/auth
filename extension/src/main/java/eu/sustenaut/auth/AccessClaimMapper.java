@@ -18,7 +18,9 @@ import org.keycloak.representations.IDToken;
  * controller gets all of the client's roles and the word "controller". An empty list for someone
  * with none. A client of the realm's own (realm/team.json's storage-cli) gets the roles of the
  * domain named in its mapper's {@value #FROM} whose names start with {@value #PREFIX}, and no
- * other word; a domain's client never does, whatever its mapper says. Works with oauth2-proxy's --oidc-groups-claim=access --allowed-group=&lt;role&gt;, which
+ * other word; one whose mapper says {@value #ALL} is "true" (convergence-cli) gets all of that
+ * domain's roles the person holds, still without the word "controller". A domain's client never
+ * does either, whatever its mapper says. Works with oauth2-proxy's --oidc-groups-claim=access --allowed-group=&lt;role&gt;, which
  * passes them on in X-Forwarded-Groups. Worked out afresh at each token, so a change shows at the
  * person's next sign-in or token refresh.
  */
@@ -30,6 +32,8 @@ public class AccessClaimMapper extends AbstractOIDCProtocolMapper
     /** A mapper's setting: the domain whose roles to give; and what their names start with. */
     static final String FROM = "access.domain";
     static final String PREFIX = "access.prefix";
+    /** A mapper's setting: "true" gives every role of the domain the person holds, whatever its name. */
+    static final String ALL = "access.all";
 
     @Override
     protected void setClaim(IDToken token, ProtocolMapperModel mapping, UserSessionModel userSession,
@@ -41,8 +45,13 @@ public class AccessClaimMapper extends AbstractOIDCProtocolMapper
             return;
         }
         ClientModel holder = TeamAccess.clientOf(session, client.getRealm(), domain);
-        token.getOtherClaims().put(CLAIM, holder == null ? List.of()
-                : TeamAccess.only(TeamAccess.claimOf(holder, userSession.getUser()), mapping.getConfig().get(PREFIX)));
+        if (holder == null) {
+            token.getOtherClaims().put(CLAIM, List.of());
+            return;
+        }
+        List<String> held = TeamAccess.claimOf(holder, userSession.getUser());
+        token.getOtherClaims().put(CLAIM, "true".equals(mapping.getConfig().get(ALL)) ? TeamAccess.all(held)
+                : TeamAccess.only(held, mapping.getConfig().get(PREFIX)));
     }
 
     @Override
