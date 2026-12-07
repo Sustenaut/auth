@@ -760,7 +760,8 @@ minutes, refreshed for at most a day. Its access token is for the audience
 `https://convergence.sustenaut.eu` alone, and its `access` carries every role the person holds on
 sustenaut.eu's client, whatever its name (its mapper's `access.all`; a controller's: all of them, still
 not the word `controller`). The engine lets a member of a gate's group read that gate, and who decided
-it, with this token, so `pubdoc approve` can copy the decisions into the version it signs. A role taken
+it, with this token, so `pubdoc approve` can copy the decisions into the version it signs. `TeamAccess.all` keeps `claimOf`'s controller rule, so the controller holds every
+sustenaut.eu role, `docs-reviewers` included, and can decide any gate. A role taken
 away is gone at the next refresh.
 
 ### Checking access on each request
