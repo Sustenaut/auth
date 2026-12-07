@@ -1,5 +1,5 @@
 {
-  "_comment": "The one-time move to permission sets (PermissionSets.move) and its read-only preview (preview-permission-sets.sh) both read this: each role's starter set description and, where the role carries no source yet (every role before this release), its source: page for one declared by hand on the access page. Roles not listed get an empty description and the source registration.",
+  "_comment": "The one-time move to permission sets (PermissionSets.move) and its read-only preview (export-access.sh --preview) both read this: each role's starter set description and, where the role carries no source yet (every role before this release), its source: page for one declared by hand on the access page. Roles not listed get an empty description and the source registration.",
   "convergence": {
     "description": "Use the convergence engine: runs, approvals, live run pages",
     "source": "registration"

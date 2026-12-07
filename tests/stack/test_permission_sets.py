@@ -715,7 +715,7 @@ def unchanged(api, world):
 @when("the preview runs")
 def preview_runs(api, world):
     world["before preview"] = snapshot(api)
-    ran = subprocess.run([str(ROOT / "preview-permission-sets.sh")], cwd=ROOT, capture_output=True, text=True, check=False,
+    ran = subprocess.run([str(ROOT / "export-access.sh"), "--preview"], cwd=ROOT, capture_output=True, text=True, check=False,
                          env={**pf.LOCAL_ENV, "KEYCLOAK_ADMIN_URL": pf.KC_ADMIN,
                               "AUTH_CONFIG_CLIENT_SECRET": pf.ENV["KC_ADMIN_PASSWORD"]})
     assert ran.returncode == 0, ran.stderr[-600:]

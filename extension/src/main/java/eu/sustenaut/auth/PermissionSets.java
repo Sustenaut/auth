@@ -51,7 +51,7 @@ final class PermissionSets {
     /**
      * The sets the one-time move makes for permissions nobody had put in a set: per role name, a
      * starter description (editable on the page) and, where the role carries none, its source.
-     * Kept in permission-set-starters.json, which preview-permission-sets.sh reads too, so the
+     * Kept in permission-set-starters.json, which export-access.sh --preview reads too, so the
      * preview and the move cannot disagree. Roles not listed get an empty description and the
      * source "registration".
      */
