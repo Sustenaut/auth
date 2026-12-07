@@ -10,8 +10,9 @@ anything else), and each account by address (enabled, its removed stamp, control
 It changes nothing.
 
 To apply, the caller puts the plan in front of the script on standard input, as one line
-`PLAN = {...}` (a Python dict literal of JSON), so nothing of it is on the command line,
-where the server's process list would show it:
+`PLAN = json.loads(<the plan's JSON text, as a Python string literal>)` (pubdeploy writes
+`PLAN = __import__('json').loads(...)`; a string PLAN is read as JSON too), so nothing of it
+is on the command line, where the server's process list would show it:
 
     {"realm": "team", "client": "sustenaut.eu",
      "operations": [{"op": "grant", "set": "data", "role": "data"}, ...]}
@@ -23,17 +24,16 @@ It refuses, whatever the plan says, to touch the realm role controller, to put a
 that is switched off or stamped removed in a set, or to invite one: those accounts are the
 page's Remove person's, and off-limits to the converger.
 
-The admin API: on the server, Keycloak's admin port (127.0.0.1:30180) and the realm job's
-client (sustenaut-config), whose secret is read from the Secret auth-secrets in the namespace
-auth through k3s kubectl, so it never leaves the server. Locally, KEYCLOAK_ADMIN_URL and
-AUTH_CONFIG_CLIENT_SECRET stand in for both (admin-api.sh).
+The admin API: Keycloak's admin port (KEYCLOAK_ADMIN_URL, on the server 127.0.0.1:30180) and
+the realm job's client (sustenaut-config), its secret in AUTH_CONFIG_CLIENT_SECRET. The script
+reads no Secret itself: on the server, pubdeploy's need runs it under a shell that sets that
+variable from the Secret auth-secrets there, so the value never leaves the server and is on no
+command line. Locally, as admin-api.sh says.
 """
 
 import argparse
-import base64
 import json
 import os
-import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -53,13 +53,26 @@ class Refused(Exception):
 
 def secret() -> str:
     given = os.environ.get("AUTH_CONFIG_CLIENT_SECRET")
-    if given:
-        return given
-    ran = subprocess.run(["k3s", "kubectl", "-n", "auth", "get", "secret", "auth-secrets",
-                          "-o", "jsonpath={.data.config-client-secret}"], capture_output=True, text=True)
-    if ran.returncode != 0 or not ran.stdout:
-        raise Refused("the Secret auth-secrets (config-client-secret) could not be read in the namespace auth")
-    return base64.b64decode(ran.stdout).decode()
+    if not given:
+        raise Refused("no AUTH_CONFIG_CLIENT_SECRET: the admin client's secret is given in the environment")
+    return given
+
+
+# Each operation's fields, all required, all strings.
+FIELDS = {"create-role": ("role", "description"), "role-description": ("role", "description"),
+          "create-set": ("set", "description"), "set-description": ("set", "description"),
+          "grant": ("set", "role"), "revoke": ("set", "role"), "join": ("set", "email"), "leave": ("set", "email"),
+          "invite": ("email",), "delete-set": ("set",), "delete-role": ("role",)}
+
+
+def sound(op: object) -> dict:
+    if not isinstance(op, dict) or op.get("op") not in FIELDS:
+        kind = op.get("op") if isinstance(op, dict) else op
+        raise Refused(f"{kind!r} is not an operation; they are {', '.join(OPERATIONS)}")
+    lacking = [f for f in FIELDS[op["op"]] if not isinstance(op.get(f), str) or not op[f]]
+    if lacking:
+        raise Refused(f"{op['op']} needs {', '.join(lacking)}")
+    return op
 
 
 class Admin:
@@ -178,8 +191,9 @@ class Applier:
             raise Refused(f"{mail} is switched off or removed: off-limits to the converger")
         return user
 
-    def do(self, op: dict) -> str:  # noqa: PLR0911 - one branch an operation
-        kind = op.get("op")
+    def do(self, op: object) -> str:  # noqa: PLR0911 - one branch an operation
+        op = sound(op)
+        kind = op["op"]
         a = self.admin
         if kind == "create-role":
             if op["role"] == CONTROLLER:
@@ -232,7 +246,7 @@ class Applier:
         raise Refused(f"{kind!r} is not an operation; they are {', '.join(OPERATIONS)}")
 
 
-def main(argv: list[str], plan: dict | None) -> int:
+def main(argv: list[str], plan: "dict | str | None") -> int:
     parser = argparse.ArgumentParser(prog="access-converge.py")
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--realm", default="team")
@@ -246,6 +260,10 @@ def main(argv: list[str], plan: dict | None) -> int:
                 return 2
             print(json.dumps(status(Admin(base, args.realm), args.client), sort_keys=True))
             return 0
+        if isinstance(plan, str):
+            plan = json.loads(plan)
+        if not isinstance(plan, dict):
+            raise Refused("the plan must be a JSON object")
         applier = Applier(Admin(base, plan.get("realm", args.realm)), plan.get("client", args.client))
         for op in plan.get("operations", []):
             print(applier.do(op), flush=True)

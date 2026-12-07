@@ -60,6 +60,7 @@ Feature: access-converge.py, the access converger's hands in the team realm
       | {"op": "invite", "email": "anna@example.org"}                | has an account already                       |
       | {"op": "join", "set": "data", "email": "nobody@example.org"} | nobody@example.org has no account            |
       | {"op": "rename", "set": "data"}                              | 'rename' is not an operation                 |
+      | {"op": "create-set", "set": "data"}                          | create-set needs description                 |
 
   Scenario: A new person gets an account and the invitation
     When access-converge.py applies the plan:
