@@ -342,7 +342,7 @@
     {
       "clientId": "convergence-cli",
       "name": "Reading the engine's gates from your own machine",
-      "description": "Signs a person in on their machine (code flow with PKCE to a loopback address, or the device flow) for a five-minute token for convergence.sustenaut.eu, carrying their roles on sustenaut.eu, so a tool of theirs (pubdoc approve) reads the gates of a group they are in. Refreshed for at most a day. No other grant.",
+      "description": "Signs a person in on their machine (PKCE to a loopback address, or the device flow) for a five-minute token for convergence.sustenaut.eu with their sustenaut.eu roles, refreshed for at most a day. No other grant.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
