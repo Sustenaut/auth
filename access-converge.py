@@ -25,7 +25,10 @@ that is switched off or stamped removed in a set, or to invite one: those accoun
 page's Remove person's, and off-limits to the converger.
 
 The admin API: Keycloak's admin port (KEYCLOAK_ADMIN_URL, on the server 127.0.0.1:30180) and
-the realm job's client (sustenaut-config), its secret in AUTH_CONFIG_CLIENT_SECRET. The script
+the realm job's client (sustenaut-config), its secret in AUTH_CONFIG_CLIENT_SECRET. With
+--reader, --status signs in at the realm itself as access-reader, a client that may only read
+it (realm/team.json), its secret in AUTH_ACCESS_READER_SECRET: the convergence engine's check
+reads the realm that way, in the cluster, and a plan given with --reader is refused. The script
 reads no Secret itself: on the server, pubdeploy's need runs it under a shell that sets that
 variable from the Secret auth-secrets there, so the value never leaves the server and is on no
 command line. Locally, as admin-api.sh says.
@@ -51,10 +54,13 @@ class Refused(Exception):
     """An operation this script will not do, or one the admin API refused."""
 
 
-def secret() -> str:
-    given = os.environ.get("AUTH_CONFIG_CLIENT_SECRET")
+READER = "access-reader"  # the team realm's view-only client, for --status --reader
+
+
+def secret(name: str = "AUTH_CONFIG_CLIENT_SECRET") -> str:
+    given = os.environ.get(name)
     if not given:
-        raise Refused("no AUTH_CONFIG_CLIENT_SECRET: the admin client's secret is given in the environment")
+        raise Refused(f"no {name}: the admin client's secret is given in the environment")
     return given
 
 
@@ -76,11 +82,15 @@ def sound(op: object) -> dict:
 
 
 class Admin:
-    def __init__(self, base: str, realm: str):
+    def __init__(self, base: str, realm: str, reader: bool = False):
+        """Signed in as the realm job's client at master, or, as the reader, as the realm's own
+        view-only client access-reader, which may read the realm and change nothing."""
         self.base, self.realm = base.rstrip("/"), realm
-        form = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": "sustenaut-config",
-                                       "client_secret": secret()}).encode()
-        status, answer = self.send("POST", f"{self.base}/realms/master/protocol/openid-connect/token", form,
+        client, at, given = ((READER, realm, secret("AUTH_ACCESS_READER_SECRET")) if reader
+                             else ("sustenaut-config", "master", secret()))
+        form = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": client,
+                                       "client_secret": given}).encode()
+        status, answer = self.send("POST", f"{self.base}/realms/{at}/protocol/openid-connect/token", form,
                                    "application/x-www-form-urlencoded", token=None)
         if status != 200 or "access_token" not in answer:
             raise Refused(f"the admin client could not sign in (HTTP {status})")
@@ -251,14 +261,19 @@ def main(argv: list[str], plan: "dict | str | None") -> int:
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--realm", default="team")
     parser.add_argument("--client", default="sustenaut.eu")
+    parser.add_argument("--reader", action="store_true",
+                        help="sign in as the realm's view-only client access-reader (AUTH_ACCESS_READER_SECRET); "
+                             "only --status")
     args = parser.parse_args(argv)
     base = os.environ.get("KEYCLOAK_ADMIN_URL") or "http://127.0.0.1:30180"
     try:
+        if plan is not None and args.reader:
+            raise Refused("the reader reads only: a plan is applied as the realm job's client")
         if plan is None:
             if not args.status:
                 print("give --status, or a plan in front of the script", file=sys.stderr)
                 return 2
-            print(json.dumps(status(Admin(base, args.realm), args.client), sort_keys=True))
+            print(json.dumps(status(Admin(base, args.realm, args.reader), args.client), sort_keys=True))
             return 0
         if isinstance(plan, str):
             plan = json.loads(plan)

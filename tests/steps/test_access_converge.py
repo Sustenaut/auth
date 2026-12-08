@@ -63,9 +63,16 @@ class StandIn(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         path, query = url.path, urllib.parse.parse_qs(url.query)
         body = self.body()
-        if method == "POST" and path == "/realms/master/protocol/openid-connect/token":
-            return self.answer(200, {"access_token": "t"})
-        if self.headers.get("Authorization") != "Bearer t":
+        if method == "POST" and (m := re.fullmatch(r"/realms/([^/]+)/protocol/openid-connect/token", path)):
+            signed = (m[1], body["client_id"][0], body["client_secret"][0])
+            s["signed_in"] = f"{signed[1]} at {signed[0]}"
+            known = {("master", "sustenaut-config", "s"): "t", ("team", "access-reader", "r"): "v"}
+            return self.answer(200, {"access_token": known[signed]}) if signed in known else self.answer(401, {})
+        bearer = self.headers.get("Authorization")
+        if bearer == "Bearer v" and method != "GET":  # the reader's token: Keycloak's 403 on a write
+            s["writes"].append(f"{method} {path} (refused)")
+            return self.answer(403, {})
+        if bearer not in ("Bearer t", "Bearer v"):
             return self.answer(401, {})
         base = "/admin/realms/team"
         if not path.startswith(base):
@@ -185,7 +192,8 @@ def stand_in_realm(standin):
 
 def run(standin: dict, args: list[str], stdin: bytes, ran: dict) -> None:
     argv = [sys.executable, "-I", "-", *args]
-    env = {"KEYCLOAK_ADMIN_URL": standin["url"], "AUTH_CONFIG_CLIENT_SECRET": "s", "PATH": "/usr/bin:/bin"}
+    env = {"KEYCLOAK_ADMIN_URL": standin["url"], "AUTH_CONFIG_CLIENT_SECRET": "s", "AUTH_ACCESS_READER_SECRET": "r",
+           "PATH": "/usr/bin:/bin"}
     done = subprocess.run(argv, input=stdin, capture_output=True, env=env, timeout=60, check=False)
     ran.update(argv=argv, code=done.returncode, out=done.stdout.decode(), err=done.stderr.decode())
 
@@ -201,6 +209,22 @@ def applies(standin, ran, docstring):
     ran["plan"] = docstring
     head = f"PLAN = __import__('json').loads({json.dumps(json.dumps(plan))})\n".encode()
     run(standin, [], head + SCRIPT.read_bytes(), ran)
+
+
+@when(parsers.parse('access-converge.py runs with "{args}" and the plan:'))
+def applies_with(standin, ran, args, docstring):
+    head = f"PLAN = __import__('json').loads({json.dumps(docstring)})\n".encode()
+    run(standin, args.split(), head + SCRIPT.read_bytes(), ran)
+
+
+@then(parsers.parse('it signed in as "{who}"'))
+def signed_in(standin, who):
+    assert standin["state"].get("signed_in") == who, standin["state"].get("signed_in")
+
+
+@then("it never signed in")
+def never_signed_in(standin):
+    assert "signed_in" not in standin["state"], standin["state"]["signed_in"]
 
 
 @then("it succeeds")

@@ -137,6 +137,7 @@ services:
       SUSTENAUT_TEST_CLIENT_SECRET: ${SUSTENAUT_TEST_CLIENT_SECRET:?set SUSTENAUT_TEST_CLIENT_SECRET in .env}
       # The production review client is in the realm too; locally it gets the test secret.
       SUSTENAUT_REVIEW_CLIENT_SECRET: ${SUSTENAUT_TEST_CLIENT_SECRET}
+      SUSTENAUT_ACCESS_READER_CLIENT_SECRET: ${SUSTENAUT_TEST_CLIENT_SECRET}
       # The family realm: its mail goes to mailpit (no TLS, no login) instead of
       # mailbox.org; domains registering for sign-in are approved by ns1's records,
       # checked again every 5 seconds instead of weekly (a miss: again after 3, not an

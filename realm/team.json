@@ -254,6 +254,16 @@
       }
     ]
   },
+  "users": [
+    {
+      "username": "service-account-access-reader",
+      "enabled": true,
+      "serviceAccountClientId": "access-reader",
+      "clientRoles": {
+        "realm-management": ["view-users", "view-clients", "view-realm", "query-groups"]
+      }
+    }
+  ],
   "clients": [
     {
       "clientId": "team-access",
@@ -399,6 +409,20 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "access-reader",
+      "name": "The access converger's view of the realm",
+      "description": "Read-only: the convergence engine's check of the team realm's access (access-converge.py --status --reader). A service account with realm-management's view roles alone; it changes nothing.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "$(env:SUSTENAUT_ACCESS_READER_CLIENT_SECRET)",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true
     },
     {
       "clientId": "account",

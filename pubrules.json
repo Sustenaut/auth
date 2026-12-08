@@ -101,6 +101,15 @@
         }
       },
       {
+        "type": "bitwarden.generated",
+        "name": "auth-access-reader-secret",
+        "secret": {
+          "name": "auth-secrets",
+          "key": "access-reader-client-secret"
+        },
+        "shape": "hex-32"
+      },
+      {
         "type": "bitwarden.secret",
         "name": "auth-smtp-login",
         "secret": {
