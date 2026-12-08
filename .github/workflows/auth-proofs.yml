@@ -140,7 +140,11 @@ jobs:
         run: |
           docker compose up -d --no-build
           docker compose wait realm
-          test "$(docker compose ps -a realm --format '{{.ExitCode}}')" = 0
+          # A realm that failed to apply says why here, not only in the logs artifact.
+          if [ "$(docker compose ps -a realm --format '{{.ExitCode}}')" != 0 ]; then
+            docker compose logs --no-color realm | grep -E 'ERROR|WARN|Exception|Caused by' | tail -40
+            exit 1
+          fi
 
       - name: Run the proof
         env:
