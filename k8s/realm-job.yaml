@@ -46,6 +46,13 @@ spec:
                 secretKeyRef:
                   name: auth-secrets
                   key: review-client-secret
+            # The team realm's view-only access-reader (realm/team.json): the convergence
+            # engine's check reads the realm with it, from its Secret access-reader.
+            - name: SUSTENAUT_ACCESS_READER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secrets
+                  key: access-reader-client-secret
             # The family realm (realm/family.json): the mailbox.org account its
             # invitations and sign-in codes are sent with (port 587, STARTTLS:
             # Hetzner blocks outgoing 25 and 465). Its apps register their own

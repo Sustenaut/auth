@@ -18,6 +18,23 @@ Feature: access-converge.py, the access converger's hands in the team realm
     And the status says "gone@example.org" is switched off
     And the admin API was only read
 
+  Scenario: --status --reader reads the realm as its view-only client
+    When access-converge.py runs with "--status --reader --client example.eu"
+    Then it succeeds
+    And it signed in as "access-reader at team"
+    And the status's roles are "data, docs-reviewers"
+    And the admin API was only read
+
+  Scenario: A plan given with --reader is refused before anyone signs in
+    When access-converge.py runs with "--reader" and the plan:
+      """
+      {"realm": "team", "client": "example.eu", "operations": [{"op": "leave", "set": "data", "email": "anna@example.org"}]}
+      """
+    Then it fails
+    And it says "the reader reads only"
+    And it never signed in
+    And the admin API was only read
+
   Scenario: A plan's operations are applied, one line each
     When access-converge.py applies the plan:
       """
