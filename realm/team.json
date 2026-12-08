@@ -413,7 +413,7 @@
     {
       "clientId": "access-reader",
       "name": "The access converger's view of the realm",
-      "description": "Read-only: the convergence engine's 30-minute check of the team realm's access (access-converge.py --status --reader, in the cluster). A service account with realm-management's view roles alone; it changes nothing. Its secret is auth-secrets' access-reader-client-secret, and the engine's Secret access-reader.",
+      "description": "Read-only: the convergence engine's check of the team realm's access (access-converge.py --status --reader). A service account with realm-management's view roles alone; it changes nothing.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
