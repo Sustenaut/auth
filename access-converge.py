@@ -1,0 +1,277 @@
+"""The team realm's access as the access converger sees it, and the changes it applies:
+pubdeploy's auth.access need runs this on the server over the admin channel, as
+auth.sign-in-client runs register-app.py, on python3's standard input:
+
+    python3 -I - --status [--realm team] [--client sustenaut.eu] < access-converge.py
+
+prints one JSON object: the client's roles (name -> description), the top-level groups as
+sets (description, the client's roles they hold, their members, and whether they hold
+anything else), and each account by address (enabled, its removed stamp, controller, sets).
+It changes nothing.
+
+To apply, the caller puts the plan in front of the script on standard input, as one line
+`PLAN = json.loads(<the plan's JSON text, as a Python string literal>)` (pubdeploy writes
+`PLAN = __import__('json').loads(...)`; a string PLAN is read as JSON too), so nothing of it
+is on the command line, where the server's process list would show it:
+
+    {"realm": "team", "client": "sustenaut.eu",
+     "operations": [{"op": "grant", "set": "data", "role": "data"}, ...]}
+
+and it prints a line per operation done, and exits 1 at the first that fails (what was done
+before it stays done; the next check sees it). Operations: create-role, role-description,
+create-set, set-description, grant, revoke, join, leave, invite, delete-set, delete-role.
+It refuses, whatever the plan says, to touch the realm role controller, to put an account
+that is switched off or stamped removed in a set, or to invite one: those accounts are the
+page's Remove person's, and off-limits to the converger.
+
+The admin API: Keycloak's admin port (KEYCLOAK_ADMIN_URL, on the server 127.0.0.1:30180) and
+the realm job's client (sustenaut-config), its secret in AUTH_CONFIG_CLIENT_SECRET. The script
+reads no Secret itself: on the server, pubdeploy's need runs it under a shell that sets that
+variable from the Secret auth-secrets there, so the value never leaves the server and is on no
+command line. Locally, as admin-api.sh says.
+"""
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONTROLLER = "controller"
+REMOVED_AT = "sustenaut.removedAt"
+DESCRIPTION = "description"
+INVITE_LIFESPAN = 7 * 24 * 3600
+OPERATIONS = ("create-role", "role-description", "create-set", "set-description", "grant", "revoke",
+              "join", "leave", "invite", "delete-set", "delete-role")
+
+
+class Refused(Exception):
+    """An operation this script will not do, or one the admin API refused."""
+
+
+def secret() -> str:
+    given = os.environ.get("AUTH_CONFIG_CLIENT_SECRET")
+    if not given:
+        raise Refused("no AUTH_CONFIG_CLIENT_SECRET: the admin client's secret is given in the environment")
+    return given
+
+
+# Each operation's fields, all required, all strings.
+FIELDS = {"create-role": ("role", "description"), "role-description": ("role", "description"),
+          "create-set": ("set", "description"), "set-description": ("set", "description"),
+          "grant": ("set", "role"), "revoke": ("set", "role"), "join": ("set", "email"), "leave": ("set", "email"),
+          "invite": ("email",), "delete-set": ("set",), "delete-role": ("role",)}
+
+
+def sound(op: object) -> dict:
+    if not isinstance(op, dict) or op.get("op") not in FIELDS:
+        kind = op.get("op") if isinstance(op, dict) else op
+        raise Refused(f"{kind!r} is not an operation; they are {', '.join(OPERATIONS)}")
+    lacking = [f for f in FIELDS[op["op"]] if not isinstance(op.get(f), str) or not op[f]]
+    if lacking:
+        raise Refused(f"{op['op']} needs {', '.join(lacking)}")
+    return op
+
+
+class Admin:
+    def __init__(self, base: str, realm: str):
+        self.base, self.realm = base.rstrip("/"), realm
+        form = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": "sustenaut-config",
+                                       "client_secret": secret()}).encode()
+        status, answer = self.send("POST", f"{self.base}/realms/master/protocol/openid-connect/token", form,
+                                   "application/x-www-form-urlencoded", token=None)
+        if status != 200 or "access_token" not in answer:
+            raise Refused(f"the admin client could not sign in (HTTP {status})")
+        self.token = answer["access_token"]
+
+    @staticmethod
+    def send(method: str, url: str, data: bytes | None, kind: str | None, token: str | None) -> tuple[int, object]:
+        request = urllib.request.Request(url, data=data, method=method)
+        request.add_header("Accept", "application/json")
+        if kind:
+            request.add_header("Content-Type", kind)
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                body = response.read()
+                return response.status, json.loads(body) if body else {}
+        except urllib.error.HTTPError as error:
+            body = error.read()
+            try:
+                return error.code, json.loads(body) if body else {}
+            except ValueError:
+                return error.code, {}
+
+    def call(self, method: str, path: str, body: object = None, ok: tuple[int, ...] = (200, 201, 204)) -> object:
+        data = json.dumps(body).encode() if body is not None else None
+        status, answer = self.send(method, f"{self.base}/admin/realms/{self.realm}{path}", data,
+                                   "application/json" if data is not None else None, self.token)
+        if status not in ok:
+            raise Refused(f"{method} {path.split('?')[0]} answered HTTP {status}")
+        return answer
+
+    def get(self, path: str) -> object:
+        return self.call("GET", path, ok=(200,))
+
+
+def q(value: str) -> str:
+    return urllib.parse.quote(value, safe="")
+
+
+def client_of(admin: Admin, client_id: str) -> dict:
+    found = [c for c in admin.get(f"/clients?clientId={q(client_id)}")
+             if (c.get("attributes") or {}).get("sustenaut.app.state") in ("active", "declared", None)]
+    if not found:
+        raise Refused(f"the realm {admin.realm} has no client {client_id}")
+    return found[0]
+
+
+def address(user: dict) -> str:
+    return (user.get("email") or user.get("username") or "").lower()
+
+
+def status(admin: Admin, client_id: str) -> dict:
+    client = client_of(admin, client_id)
+    roles = {r["name"]: (r.get("description") or "")
+             for r in admin.get(f"/clients/{client['id']}/roles?briefRepresentation=false")}
+    users = {}
+    for user in admin.get("/users?max=10000&briefRepresentation=false"):
+        mail = address(user)
+        if not mail:
+            continue
+        realm_roles = {r["name"] for r in admin.get(f"/users/{user['id']}/role-mappings/realm/composite")}
+        stamp = ((user.get("attributes") or {}).get(REMOVED_AT) or [None])[0]
+        users[mail] = {"enabled": bool(user.get("enabled")), "removed": stamp,
+                       "controller": CONTROLLER in realm_roles, "sets": []}
+    sets = {}
+    for group in admin.get("/groups?max=1000&briefRepresentation=false"):
+        mappings = admin.get(f"/groups/{group['id']}/role-mappings")
+        held = [m["name"] for m in ((mappings.get("clientMappings") or {}).get(client_id) or {}).get("mappings", [])]
+        other = bool(mappings.get("realmMappings")) or any(k != client_id for k in (mappings.get("clientMappings") or {})) \
+            or bool(group.get("subGroupCount") or group.get("subGroups"))
+        members = sorted(address(m) for m in admin.get(f"/groups/{group['id']}/members?max=10000&briefRepresentation=true")
+                         if address(m))
+        for mail in members:
+            if mail in users:
+                users[mail]["sets"].append(group["name"])
+        sets[group["name"]] = {"description": ((group.get("attributes") or {}).get(DESCRIPTION) or [""])[0],
+                               "permissions": sorted(held), "members": members, "other": other}
+    return {"realm": admin.realm, "client": client_id, "roles": roles, "sets": sets, "people": users}
+
+
+class Applier:
+    def __init__(self, admin: Admin, client_id: str):
+        self.admin, self.client = admin, client_of(admin, client_id)
+        self.cid = self.client["id"]
+
+    def group(self, name: str) -> dict:
+        for g in self.admin.get(f"/groups?search={q(name)}&exact=true&max=100&briefRepresentation=false"):
+            if g["name"] == name:
+                return g
+        raise Refused(f"there is no set {name}")
+
+    def user(self, mail: str) -> dict | None:
+        found = [u for u in self.admin.get(f"/users?email={q(mail)}&exact=true&briefRepresentation=false")
+                 if address(u) == mail]
+        return found[0] if found else None
+
+    def role(self, name: str) -> dict:
+        if name == CONTROLLER:
+            raise Refused("the controller is the access page's own: the converger never touches it")
+        return self.admin.get(f"/clients/{self.cid}/roles/{q(name)}")
+
+    def usable(self, mail: str) -> dict:
+        user = self.user(mail)
+        if user is None:
+            raise Refused(f"{mail} has no account")
+        if not user.get("enabled") or (user.get("attributes") or {}).get(REMOVED_AT):
+            raise Refused(f"{mail} is switched off or removed: off-limits to the converger")
+        return user
+
+    def do(self, op: object) -> str:  # noqa: PLR0911 - one branch an operation
+        op = sound(op)
+        kind = op["op"]
+        a = self.admin
+        if kind == "create-role":
+            if op["role"] == CONTROLLER:
+                raise Refused("the converger never makes the controller")
+            a.call("POST", f"/clients/{self.cid}/roles", {"name": op["role"], "description": op["description"]})
+            return f"made the permission {op['role']}"
+        if kind == "role-description":
+            role = self.role(op["role"])
+            a.call("PUT", f"/clients/{self.cid}/roles/{q(op['role'])}", {**role, "description": op["description"]})
+            return f"described the permission {op['role']}"
+        if kind == "create-set":
+            a.call("POST", "/groups", {"name": op["set"], "attributes": {DESCRIPTION: [op["description"]]}})
+            return f"made the set {op['set']}"
+        if kind == "set-description":
+            group = self.group(op["set"])
+            attributes = {**(group.get("attributes") or {}), DESCRIPTION: [op["description"]]}
+            a.call("PUT", f"/groups/{group['id']}", {**group, "attributes": attributes})
+            return f"described the set {op['set']}"
+        if kind in ("grant", "revoke"):
+            group, role = self.group(op["set"]), self.role(op["role"])
+            a.call("POST" if kind == "grant" else "DELETE", f"/groups/{group['id']}/role-mappings/clients/{self.cid}",
+                   [role])
+            return f"{'put' if kind == 'grant' else 'took'} {op['role']} {'in' if kind == 'grant' else 'from'} the set {op['set']}"
+        if kind == "join":
+            user, group = self.usable(op["email"]), self.group(op["set"])
+            a.call("PUT", f"/users/{user['id']}/groups/{group['id']}")
+            return f"put {op['email']} in the set {op['set']}"
+        if kind == "leave":
+            user, group = self.user(op["email"]), self.group(op["set"])
+            if user is not None:
+                a.call("DELETE", f"/users/{user['id']}/groups/{group['id']}")
+            return f"took {op['email']} out of the set {op['set']}"
+        if kind == "invite":
+            mail = op["email"]
+            if self.user(mail) is not None:
+                raise Refused(f"{mail} has an account already: the converger invites new people only")
+            a.call("POST", "/users", {"username": mail, "email": mail, "emailVerified": True, "enabled": True})
+            user = self.user(mail)
+            client_id = self.client["clientId"]
+            a.call("PUT", f"/users/{user['id']}/execute-actions-email?client_id={q(client_id)}&lifespan={INVITE_LIFESPAN}",
+                   ["webauthn-register-passwordless"])
+            return f"made the account of {mail} and sent the invitation (the link works for 7 days)"
+        if kind == "delete-set":
+            a.call("DELETE", f"/groups/{self.group(op['set'])['id']}")
+            return f"deleted the set {op['set']}"
+        if kind == "delete-role":
+            self.role(op["role"])
+            a.call("DELETE", f"/clients/{self.cid}/roles/{q(op['role'])}")
+            return f"deleted the permission {op['role']}"
+        raise Refused(f"{kind!r} is not an operation; they are {', '.join(OPERATIONS)}")
+
+
+def main(argv: list[str], plan: "dict | str | None") -> int:
+    parser = argparse.ArgumentParser(prog="access-converge.py")
+    parser.add_argument("--status", action="store_true")
+    parser.add_argument("--realm", default="team")
+    parser.add_argument("--client", default="sustenaut.eu")
+    args = parser.parse_args(argv)
+    base = os.environ.get("KEYCLOAK_ADMIN_URL") or "http://127.0.0.1:30180"
+    try:
+        if plan is None:
+            if not args.status:
+                print("give --status, or a plan in front of the script", file=sys.stderr)
+                return 2
+            print(json.dumps(status(Admin(base, args.realm), args.client), sort_keys=True))
+            return 0
+        if isinstance(plan, str):
+            plan = json.loads(plan)
+        if not isinstance(plan, dict):
+            raise Refused("the plan must be a JSON object")
+        applier = Applier(Admin(base, plan.get("realm", args.realm)), plan.get("client", args.client))
+        for op in plan.get("operations", []):
+            print(applier.do(op), flush=True)
+        return 0
+    except Refused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:], globals().get("PLAN")))
