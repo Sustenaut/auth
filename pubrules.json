@@ -160,6 +160,30 @@
         "type": "service.health",
         "path": "/realms/team/.well-known/openid-configuration",
         "job": "cronjob/backup"
+      },
+      {
+        "type": "auth.permissions",
+        "name": "sites",
+        "realm": "team",
+        "client": "sustenaut.eu",
+        "roles": [
+          {
+            "name": "data",
+            "description": "Explore the team's datasets at data.sustenaut.eu"
+          },
+          {
+            "name": "estimate",
+            "description": "Read the estimate models at estimate.sustenaut.eu"
+          },
+          {
+            "name": "plan",
+            "description": "Read the business plan site at plan.sustenaut.eu"
+          },
+          {
+            "name": "pub",
+            "description": "Read the gated publication viewer at pub.sustenaut.eu"
+          }
+        ]
       }
     ]
   },
