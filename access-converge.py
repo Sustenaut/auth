@@ -34,12 +34,15 @@ variable from the Secret auth-secrets there, so the value never leaves the serve
 command line. Locally, as admin-api.sh says.
 
 Remove person, the access page's security action, is not a plan's operation: the converger
-never removes anyone. `--remove EMAIL --by EMAIL` (the person removed, and who asked) takes the
-account out of every set, every client role and the controller role, signs it out everywhere,
-switches it off and stamps it sustenaut.removedAt, which keeps the converger off it from then
-on. Switched off, it can't refresh any token, offline ones too. It refuses to remove the one who
-asked or a registrant (the realm's, or a domain client's, unless they are controller). An address
-with no account is nothing to remove, and an account already off keeps its first stamp.
+never removes anyone. `--remove EMAIL --by EMAIL` (the person removed, and who asked) switches
+the account off and stamps it sustenaut.removedAt first, which keeps the converger off it from
+then on, then signs it out everywhere and takes it out of every set, every client role and the
+controller role. Switched off, it can't refresh any token, offline ones too. FamilyRemoval's
+daily job deletes an account switched off and stamped 30 days earlier, passkeys too, unless it
+is put back. Only an enabled controller may ask (--by), and never for themselves, so at least
+one controller is always left; a registrant (the realm's, or a domain client's, unless they are
+controller) is refused. An address with no account is nothing to remove, and an account
+already off keeps its first stamp.
 """
 
 import argparse
@@ -278,22 +281,39 @@ def registrant(admin: Admin, mail: str) -> bool:
     return any(n.lower() == mail for n in named if isinstance(n, str))
 
 
+def controls(admin: Admin, mail: str) -> bool:
+    """Whether the address is an enabled account holding the controller role."""
+    user = account(admin, mail)
+    if user is None or not user.get("enabled"):
+        return False
+    return any(r.get("name") == CONTROLLER for r in admin.get(f"/users/{user['id']}/role-mappings/realm"))
+
+
 def remove(admin: Admin, mail: str, by: str) -> list[str]:
-    """Remove person: out of every set and role, signed out, switched off and stamped."""
+    """Remove person: switched off and stamped first, so a failure partway leaves the account
+    closed; then signed out, then out of every set and role. Run again, it finishes the rest."""
     mail, by = mail.strip().lower(), by.strip().lower()
     if not mail or not by:
         raise Refused("--remove needs the address removed and --by who asked")
     if mail == by:
         raise Refused("nobody removes themselves")
+    if not controls(admin, by):
+        raise Refused(f"{by} is not an enabled controller: only a controller removes a person")
     user = account(admin, mail)
     if user is None:
         return [f"{mail} has no account: nothing to remove"]
     uid = user["id"]
-    realm_roles = admin.get(f"/users/{uid}/role-mappings/realm")
-    controller = [r for r in realm_roles if r.get("name") == CONTROLLER]
+    controller = [r for r in admin.get(f"/users/{uid}/role-mappings/realm") if r.get("name") == CONTROLLER]
     if not controller and registrant(admin, mail):
         raise Refused(f"{mail} is a registrant: the access page never removes one")
     done = []
+    attributes = user.get("attributes") or {}
+    if user.get("enabled") or not attributes.get(REMOVED_AT):
+        stamp = attributes.get(REMOVED_AT) or [str(int(time.time()))]
+        admin.call("PUT", f"/users/{uid}", {**user, "enabled": False, "attributes": {**attributes, REMOVED_AT: stamp}})
+        done.append(f"switched {mail} off and stamped it removed (asked by {by})")
+    admin.call("POST", f"/users/{uid}/logout")
+    done.append(f"signed {mail} out everywhere")
     for group in admin.get(f"/users/{uid}/groups?max=1000"):
         admin.call("DELETE", f"/users/{uid}/groups/{group['id']}")
         done.append(f"took {mail} out of the set {group['name']}")
@@ -305,13 +325,6 @@ def remove(admin: Admin, mail: str, by: str) -> list[str]:
     if controller:
         admin.call("DELETE", f"/users/{uid}/role-mappings/realm", controller)
         done.append(f"took {mail}'s controller role")
-    admin.call("POST", f"/users/{uid}/logout")
-    done.append(f"signed {mail} out everywhere")
-    attributes = user.get("attributes") or {}
-    if user.get("enabled") or not attributes.get(REMOVED_AT):
-        stamp = attributes.get(REMOVED_AT) or [str(int(time.time()))]
-        admin.call("PUT", f"/users/{uid}", {**user, "enabled": False, "attributes": {**attributes, REMOVED_AT: stamp}})
-        done.append(f"switched {mail} off and stamped it removed (asked by {by})")
     return done
 
 

@@ -32,6 +32,8 @@ def realm() -> dict:
                               "enabled": True, "realm": ["controller"]},
                   "u-gone": {"id": "u-gone", "username": "gone@example.org", "email": "gone@example.org",
                              "enabled": False, "realm": []},
+                  "u-boss": {"id": "u-boss", "username": "boss@example.eu", "email": "boss@example.eu",
+                             "enabled": True, "realm": ["controller"]},
                   "u-founder": {"id": "u-founder", "username": "founder@example.org", "email": "founder@example.org",
                                 "enabled": True, "realm": []}},
         "attributes": {"sustenaut.access.registrant": "founder@example.org"},

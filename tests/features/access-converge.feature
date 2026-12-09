@@ -4,8 +4,9 @@ Feature: access-converge.py, the access converger's hands in the team realm
   its standard input applies changes. These scenarios run it against a stand-in admin API
   (KEYCLOAK_ADMIN_URL), whose realm has the client example.eu with the permissions data and
   docs-reviewers, the set data holding data, and the accounts anna@example.org (in data),
-  owner@example.eu (controller), gone@example.org (switched off) and founder@example.org (the
-  realm's registrant; owner@example.eu is example.eu's, but is controller).
+  owner@example.eu and boss@example.eu (controllers), gone@example.org (switched off) and
+  founder@example.org (the realm's registrant; owner@example.eu is example.eu's, but is
+  controller).
 
   Background:
     Given the stand-in realm
@@ -99,7 +100,7 @@ Feature: access-converge.py, the access converger's hands in the team realm
     And the stand-in's "anna@example.org" is switched off and stamped removed
 
   Scenario: Remove person takes a controller's role too, even a domain's registrant
-    When access-converge.py removes "owner@example.eu" as asked by "anna@example.org"
+    When access-converge.py removes "owner@example.eu" as asked by "boss@example.eu"
     Then it succeeds
     And it prints "took owner@example.eu's controller role"
     And the stand-in's "owner@example.eu" is in no set, holds no role and was signed out
@@ -119,6 +120,8 @@ Feature: access-converge.py, the access converger's hands in the team realm
     Examples:
       | args                                                                  | said                                   |
       | --remove owner@example.eu --by owner@example.eu                       | nobody removes themselves              |
+      | --remove owner@example.eu --by anna@example.org                       | anna@example.org is not an enabled controller |
+      | --remove anna@example.org --by gone@example.org                       | gone@example.org is not an enabled controller |
       | --remove founder@example.org --by owner@example.eu                    | founder@example.org is a registrant    |
       | --remove anna@example.org --by owner@example.eu --reader              | the reader reads only                  |
       | --remove anna@example.org --by owner@example.eu --status              | --remove runs alone                    |
