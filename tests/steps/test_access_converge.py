@@ -35,7 +35,12 @@ def realm() -> dict:
                   "u-boss": {"id": "u-boss", "username": "boss@example.eu", "email": "boss@example.eu",
                              "enabled": True, "realm": ["controller"]},
                   "u-founder": {"id": "u-founder", "username": "founder@example.org", "email": "founder@example.org",
-                                "enabled": True, "realm": []}},
+                                "enabled": True, "realm": []},
+                  "u-left": {"id": "u-left", "username": "left@example.org", "email": "left@example.org",
+                             "enabled": False, "realm": [], "credentials": ["passkey"],
+                             "attributes": {"sustenaut.removedAt": ["1765000000"], "note": ["kept"]}},
+                  "u-waiting": {"id": "u-waiting", "username": "waiting@example.org", "email": "waiting@example.org",
+                                "enabled": True, "realm": [], "requiredActions": ["webauthn-register-passwordless"]}},
         "attributes": {"sustenaut.access.registrant": "founder@example.org"},
         "clients": [{"id": CID, "clientId": "example.eu", "attributes": {"sustenaut.app.registrant": "owner@example.eu"}}],
         "client_roles": {"u-anna": ["data"]},
@@ -357,3 +362,35 @@ def standin_stamped(standin, mail):
 @then(parsers.parse('the stand-in sent one invitation, to "{mail}"'))
 def invitation(standin, mail):
     assert standin["state"]["invitations"] == [mail]
+
+
+@when(parsers.parse('access-converge.py puts back "{mail}" as asked by "{by}"'))
+def puts_back(standin, ran, mail, by):
+    run(standin, ["--restore", mail, "--by", by, "--client", "example.eu"], SCRIPT.read_bytes(), ran)
+
+
+@when(parsers.parse('access-converge.py resends "{mail}"\'s invitation as asked by "{by}"'))
+def resends(standin, ran, mail, by):
+    run(standin, ["--resend", mail, "--by", by, "--client", "example.eu"], SCRIPT.read_bytes(), ran)
+
+
+@then(parsers.parse('the stand-in\'s "{mail}" is switched on, not stamped, and in no set'))
+def standin_back(standin, mail):
+    s = standin["state"]
+    uid, user = next((k, u) for k, u in s["users"].items() if u["email"] == mail)
+    assert user["enabled"] is True
+    assert "sustenaut.removedAt" not in user["attributes"], user["attributes"]
+    assert user["attributes"]["note"] == ["kept"], user["attributes"]
+    assert user["credentials"] == ["passkey"]
+    assert all(uid not in g["members"] for g in s["groups"].values())
+    assert s["client_roles"].get(uid, []) == [] and user["realm"] == []
+
+
+@then(parsers.parse('the status says "{mail}" is invited'))
+def status_invited(ran, mail):
+    assert status(ran)["people"][mail]["invited"] is True
+
+
+@then(parsers.parse('the status says "{mail}" is not invited'))
+def status_not_invited(ran, mail):
+    assert status(ran)["people"][mail]["invited"] is False
