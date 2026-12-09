@@ -4,7 +4,9 @@ Feature: access-converge.py, the access converger's hands in the team realm
   its standard input applies changes. These scenarios run it against a stand-in admin API
   (KEYCLOAK_ADMIN_URL), whose realm has the client example.eu with the permissions data and
   docs-reviewers, the set data holding data, and the accounts anna@example.org (in data),
-  owner@example.eu (controller) and gone@example.org (switched off).
+  owner@example.eu and boss@example.eu (controllers), gone@example.org (switched off) and
+  founder@example.org (the realm's registrant; owner@example.eu is example.eu's, but is
+  controller).
 
   Background:
     Given the stand-in realm
@@ -87,3 +89,40 @@ Feature: access-converge.py, the access converger's hands in the team realm
     Then it succeeds
     And it prints "made the account of new@example.org and sent the invitation"
     And the stand-in sent one invitation, to "new@example.org"
+
+  Scenario: Remove person takes the account out of everything, signs it out and switches it off
+    When access-converge.py removes "anna@example.org" as asked by "owner@example.eu"
+    Then it succeeds
+    And it prints "took anna@example.org out of the set data"
+    And it prints "took anna@example.org's roles on example.eu"
+    And it prints "switched anna@example.org off and stamped it removed (asked by owner@example.eu)"
+    And the stand-in's "anna@example.org" is in no set, holds no role and was signed out
+    And the stand-in's "anna@example.org" is switched off and stamped removed
+
+  Scenario: Remove person takes a controller's role too, even a domain's registrant
+    When access-converge.py removes "owner@example.eu" as asked by "boss@example.eu"
+    Then it succeeds
+    And it prints "took owner@example.eu's controller role"
+    And the stand-in's "owner@example.eu" is in no set, holds no role and was signed out
+
+  Scenario: An address with no account is nothing to remove
+    When access-converge.py removes "nobody@example.org" as asked by "owner@example.eu"
+    Then it succeeds
+    And it prints "nobody@example.org has no account: nothing to remove"
+    And the admin API was only read
+
+  Scenario Outline: What Remove person never does
+    When access-converge.py runs with "<args>"
+    Then it fails
+    And it says "<said>"
+    And the admin API was only read
+
+    Examples:
+      | args                                                                  | said                                   |
+      | --remove owner@example.eu --by owner@example.eu                       | nobody removes themselves              |
+      | --remove owner@example.eu --by anna@example.org                       | anna@example.org is not an enabled controller |
+      | --remove anna@example.org --by gone@example.org                       | gone@example.org is not an enabled controller |
+      | --remove founder@example.org --by owner@example.eu                    | founder@example.org is a registrant    |
+      | --remove anna@example.org --by owner@example.eu --reader              | the reader reads only                  |
+      | --remove anna@example.org --by owner@example.eu --status              | --remove runs alone                    |
+      | --remove anna@example.org                                             | --remove needs the address removed     |

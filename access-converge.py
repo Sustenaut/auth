@@ -32,18 +32,32 @@ reads the realm that way, in the cluster, and a plan given with --reader is refu
 reads no Secret itself: on the server, pubdeploy's need runs it under a shell that sets that
 variable from the Secret auth-secrets there, so the value never leaves the server and is on no
 command line. Locally, as admin-api.sh says.
+
+Remove person, the access page's security action, is not a plan's operation: the converger
+never removes anyone. `--remove EMAIL --by EMAIL` (the person removed, and who asked) switches
+the account off and stamps it sustenaut.removedAt first, which keeps the converger off it from
+then on, then signs it out everywhere and takes it out of every set, every client role and the
+controller role. Switched off, it can't refresh any token, offline ones too. FamilyRemoval's
+daily job deletes an account switched off and stamped 30 days earlier, passkeys too, unless it
+is put back. Only an enabled controller may ask (--by), and never for themselves, so at least
+one controller is always left; a registrant (the realm's, or a domain client's, unless they are
+controller) is refused. An address with no account is nothing to remove, and an account
+already off keeps its first stamp.
 """
 
 import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 CONTROLLER = "controller"
 REMOVED_AT = "sustenaut.removedAt"
+REGISTRANT = "sustenaut.access.registrant"  # the realm's registrant (TeamAccess.REGISTRANT)
+APP_REGISTRANT = "sustenaut.app.registrant"  # a domain client's registrant (AppRegistration.EMAIL)
 DESCRIPTION = "description"
 INVITE_LIFESPAN = 7 * 24 * 3600
 OPERATIONS = ("create-role", "role-description", "create-set", "set-description", "grant", "revoke",
@@ -143,6 +157,12 @@ def address(user: dict) -> str:
     return (user.get("email") or user.get("username") or "").lower()
 
 
+def account(admin: Admin, mail: str) -> dict | None:
+    found = [u for u in admin.get(f"/users?email={q(mail)}&exact=true&briefRepresentation=false")
+             if address(u) == mail]
+    return found[0] if found else None
+
+
 def status(admin: Admin, client_id: str) -> dict:
     client = client_of(admin, client_id)
     roles = {r["name"]: (r.get("description") or "")
@@ -184,9 +204,7 @@ class Applier:
         raise Refused(f"there is no set {name}")
 
     def user(self, mail: str) -> dict | None:
-        found = [u for u in self.admin.get(f"/users?email={q(mail)}&exact=true&briefRepresentation=false")
-                 if address(u) == mail]
-        return found[0] if found else None
+        return account(self.admin, mail)
 
     def role(self, name: str) -> dict:
         if name == CONTROLLER:
@@ -256,6 +274,60 @@ class Applier:
         raise Refused(f"{kind!r} is not an operation; they are {', '.join(OPERATIONS)}")
 
 
+def registrant(admin: Admin, mail: str) -> bool:
+    """The realm's registrant, or a domain client's, as the access page counts them."""
+    named = [((admin.get("").get("attributes") or {}).get(REGISTRANT) or "")]
+    named += [((c.get("attributes") or {}).get(APP_REGISTRANT) or "") for c in admin.get("/clients?max=1000")]
+    return any(n.lower() == mail for n in named if isinstance(n, str))
+
+
+def controls(admin: Admin, mail: str) -> bool:
+    """Whether the address is an enabled account holding the controller role."""
+    user = account(admin, mail)
+    if user is None or not user.get("enabled"):
+        return False
+    return any(r.get("name") == CONTROLLER for r in admin.get(f"/users/{user['id']}/role-mappings/realm"))
+
+
+def remove(admin: Admin, mail: str, by: str) -> list[str]:
+    """Remove person: switched off and stamped first, so a failure partway leaves the account
+    closed; then signed out, then out of every set and role. Run again, it finishes the rest."""
+    mail, by = mail.strip().lower(), by.strip().lower()
+    if not mail or not by:
+        raise Refused("--remove needs the address removed and --by who asked")
+    if mail == by:
+        raise Refused("nobody removes themselves")
+    if not controls(admin, by):
+        raise Refused(f"{by} is not an enabled controller: only a controller removes a person")
+    user = account(admin, mail)
+    if user is None:
+        return [f"{mail} has no account: nothing to remove"]
+    uid = user["id"]
+    controller = [r for r in admin.get(f"/users/{uid}/role-mappings/realm") if r.get("name") == CONTROLLER]
+    if not controller and registrant(admin, mail):
+        raise Refused(f"{mail} is a registrant: the access page never removes one")
+    done = []
+    attributes = user.get("attributes") or {}
+    if user.get("enabled") or not attributes.get(REMOVED_AT):
+        stamp = attributes.get(REMOVED_AT) or [str(int(time.time()))]
+        admin.call("PUT", f"/users/{uid}", {**user, "enabled": False, "attributes": {**attributes, REMOVED_AT: stamp}})
+        done.append(f"switched {mail} off and stamped it removed (asked by {by})")
+    admin.call("POST", f"/users/{uid}/logout")
+    done.append(f"signed {mail} out everywhere")
+    for group in admin.get(f"/users/{uid}/groups?max=1000"):
+        admin.call("DELETE", f"/users/{uid}/groups/{group['id']}")
+        done.append(f"took {mail} out of the set {group['name']}")
+    mappings = admin.get(f"/users/{uid}/role-mappings")
+    for client, held in (mappings.get("clientMappings") or {}).items():
+        if held.get("mappings"):
+            admin.call("DELETE", f"/users/{uid}/role-mappings/clients/{held['id']}", held["mappings"])
+            done.append(f"took {mail}'s roles on {client}")
+    if controller:
+        admin.call("DELETE", f"/users/{uid}/role-mappings/realm", controller)
+        done.append(f"took {mail}'s controller role")
+    return done
+
+
 def main(argv: list[str], plan: "dict | str | None") -> int:
     parser = argparse.ArgumentParser(prog="access-converge.py")
     parser.add_argument("--status", action="store_true")
@@ -264,11 +336,19 @@ def main(argv: list[str], plan: "dict | str | None") -> int:
     parser.add_argument("--reader", action="store_true",
                         help="sign in as the realm's view-only client access-reader (AUTH_ACCESS_READER_SECRET); "
                              "only --status")
+    parser.add_argument("--remove", metavar="EMAIL", help="Remove person: the address removed")
+    parser.add_argument("--by", metavar="EMAIL", help="with --remove: who asked")
     args = parser.parse_args(argv)
     base = os.environ.get("KEYCLOAK_ADMIN_URL") or "http://127.0.0.1:30180"
     try:
-        if plan is not None and args.reader:
+        if (plan is not None or args.remove is not None) and args.reader:
             raise Refused("the reader reads only: a plan is applied as the realm job's client")
+        if args.remove is not None:
+            if plan is not None or args.status:
+                raise Refused("--remove runs alone: no plan, no --status")
+            for line in remove(Admin(base, args.realm), args.remove, args.by or ""):
+                print(line, flush=True)
+            return 0
         if plan is None:
             if not args.status:
                 print("give --status, or a plan in front of the script", file=sys.stderr)

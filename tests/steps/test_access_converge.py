@@ -31,8 +31,15 @@ def realm() -> dict:
                   "u-owner": {"id": "u-owner", "username": "owner@example.eu", "email": "owner@example.eu",
                               "enabled": True, "realm": ["controller"]},
                   "u-gone": {"id": "u-gone", "username": "gone@example.org", "email": "gone@example.org",
-                             "enabled": False, "realm": []}},
-        "writes": [], "invitations": [], "made": 0,
+                             "enabled": False, "realm": []},
+                  "u-boss": {"id": "u-boss", "username": "boss@example.eu", "email": "boss@example.eu",
+                             "enabled": True, "realm": ["controller"]},
+                  "u-founder": {"id": "u-founder", "username": "founder@example.org", "email": "founder@example.org",
+                                "enabled": True, "realm": []}},
+        "attributes": {"sustenaut.access.registrant": "founder@example.org"},
+        "clients": [{"id": CID, "clientId": "example.eu", "attributes": {"sustenaut.app.registrant": "owner@example.eu"}}],
+        "client_roles": {"u-anna": ["data"]},
+        "writes": [], "invitations": [], "logouts": [], "made": 0,
     }
 
 
@@ -81,8 +88,36 @@ class StandIn(BaseHTTPRequestHandler):
         if method != "GET":
             s["writes"].append(f"{method} {path}")
         user_rep = lambda u: {k: v for k, v in u.items() if k != "realm"}  # noqa: E731
+        if method == "GET" and path == "":
+            return self.answer(200, {"realm": "team", "attributes": s["attributes"]})
         if method == "GET" and path == "/clients":
-            return self.answer(200, [{"id": CID, "clientId": query["clientId"][0], "attributes": {}}])
+            if "clientId" in query:
+                return self.answer(200, [{"id": CID, "clientId": query["clientId"][0], "attributes": {}}])
+            return self.answer(200, s["clients"])
+        if m := re.fullmatch(r"/users/([^/]+)/groups", path):
+            return self.answer(200, [{"id": g["id"], "name": g["name"]} for g in s["groups"].values()
+                                     if m[1] in g["members"]])
+        if m := re.fullmatch(r"/users/([^/]+)/role-mappings", path):
+            held = s["client_roles"].get(m[1], [])
+            return self.answer(200, {"clientMappings": {"example.eu": {"id": CID, "mappings": [{"name": r} for r in held]}}
+                                     if held else {}})
+        if m := re.fullmatch(rf"/users/([^/]+)/role-mappings/clients/{CID}", path):
+            names = {r["name"] for r in body}
+            s["client_roles"][m[1]] = [r for r in s["client_roles"].get(m[1], []) if r not in names]
+            return self.answer(204)
+        if m := re.fullmatch(r"/users/([^/]+)/role-mappings/realm", path):
+            user = s["users"][m[1]]
+            if method == "GET":
+                return self.answer(200, [{"id": f"rr-{n}", "name": n} for n in user["realm"]])
+            names = {r["name"] for r in body}
+            user["realm"] = [r for r in user["realm"] if r not in names]
+            return self.answer(204)
+        if m := re.fullmatch(r"/users/([^/]+)/logout", path):
+            s["logouts"].append(s["users"][m[1]]["email"])
+            return self.answer(204)
+        if method == "PUT" and (m := re.fullmatch(r"/users/([^/]+)", path)):
+            s["users"][m[1]].update({k: v for k, v in body.items() if k != "realm"})
+            return self.answer(204)
         if path == f"/clients/{CID}/roles":
             if method == "GET":
                 return self.answer(200, list(s["roles"].values()))
@@ -296,6 +331,27 @@ def standin_empty(standin, name):
 def no_plan_on_argv(ran):
     line = " ".join(ran["argv"])
     assert "grant" not in line and "PLAN" not in line, line
+
+
+@when(parsers.parse('access-converge.py removes "{mail}" as asked by "{by}"'))
+def removes(standin, ran, mail, by):
+    run(standin, ["--remove", mail, "--by", by], SCRIPT.read_bytes(), ran)
+
+
+@then(parsers.parse('the stand-in\'s "{mail}" is in no set, holds no role and was signed out'))
+def standin_removed(standin, mail):
+    s = standin["state"]
+    uid = next(k for k, u in s["users"].items() if u["email"] == mail)
+    assert all(uid not in g["members"] for g in s["groups"].values())
+    assert s["client_roles"].get(uid, []) == [] and s["users"][uid]["realm"] == []
+    assert s["logouts"] == [mail], s["logouts"]
+
+
+@then(parsers.parse('the stand-in\'s "{mail}" is switched off and stamped removed'))
+def standin_stamped(standin, mail):
+    user = next(u for u in standin["state"]["users"].values() if u["email"] == mail)
+    assert user["enabled"] is False
+    assert user["attributes"]["sustenaut.removedAt"][0].isdigit(), user["attributes"]
 
 
 @then(parsers.parse('the stand-in sent one invitation, to "{mail}"'))
