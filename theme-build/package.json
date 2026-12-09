@@ -1,0 +1,13 @@
+{
+  "name": "auth-team-access-css",
+  "private": true,
+  "description": "Builds the access page's stylesheet (themes/team/login/team-access.ftl) from @sustenaut/ui with Tailwind, in the image build (Dockerfile). Nothing of it runs in the page.",
+  "scripts": {
+    "build": "tailwindcss --input access.css --output out/css/access.css --minify"
+  },
+  "devDependencies": {
+    "@sustenaut/ui": "github:Sustenaut/ui#v0.1.3",
+    "@tailwindcss/cli": "4.3.3",
+    "tailwindcss": "4.3.3"
+  }
+}

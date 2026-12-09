@@ -1,0 +1,10 @@
+/* The access page's stylesheet (themes/team/login/team-access.ftl), built with Tailwind from
+   @sustenaut/ui (pinned in package-lock.json) in the image build: its tokens, fonts and element
+   defaults (@sustenaut/theme), and the utilities its components use, which the template's
+   markup copies (Panel, Callout, Tag, Button, Tabs, inputs, tables). No script reaches the page. */
+@import "tailwindcss";
+@import "@sustenaut/theme/fonts.css";
+@import "@sustenaut/ui/theme.css";
+@import "@sustenaut/theme/base.css";
+
+@source "../themes/team/login/team-access.ftl";

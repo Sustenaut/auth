@@ -114,6 +114,13 @@ def click(page, selector: str) -> None:
     page.wait_for_load_state()
 
 
+def unfold(page, kind: str) -> None:
+    """Opens the warnings of one kind, folded under their count at the top of the page."""
+    fold = page.locator(f'#access-warnings details[data-warnings="{kind}"]')
+    if fold.get_attribute("open") is None:
+        fold.locator("summary").click()
+
+
 def post(controller, path: str, form: dict, tab: str) -> None:
     """A form posted as the page posts it, with the session's token; then the page it leads to."""
     context, page = controller
@@ -373,6 +380,7 @@ def deletes(controller, world, name):
 @when(parsers.parse('the controller moves the direct grant of "{role}" to "{person}" into its set'))
 def adopts(controller, world, role, person):
     page = open_tab(controller, "/access/sets")
+    unfold(page, "direct")
     click(page, f'#access-warnings li[data-kind="direct"][data-email="{email(person)}"][data-permission="{DOMAIN}/{role}"] button')
     world["page"] = page
 
@@ -380,6 +388,7 @@ def adopts(controller, world, role, person):
 @when(parsers.parse('the controller moves the subgroup "{path}"'))
 def moves_subgroup(controller, world, path):
     page = open_tab(controller, "/access/users")
+    unfold(page, "subgroup")
     click(page, f'#access-warnings li[data-kind="subgroup"][data-group="{path}"] button')
     world["page"] = page
 
@@ -636,3 +645,11 @@ def as_previewed(api, world):
     predicted = {name: (sorted(r), sorted(p)) for name, (r, p) in sets.items()}
     assert {name: (v[0], v[1]) for name, v in after["sets"].items()} == predicted
     assert {e: sorted(v) for e, v in direct_now.items()} == after["people"]
+
+
+@then(parsers.re(r'the warnings say "(?P<text>[^"]+)", (?P<state>open|folded)'))
+def warnings_say(world, text, state):
+    folds = world["page"].locator("#access-warnings details")
+    found = [folds.nth(i) for i in range(folds.count()) if text in folds.nth(i).locator("summary").inner_text()]
+    assert found, [folds.nth(i).locator("summary").inner_text() for i in range(folds.count())]
+    assert (found[0].get_attribute("open") is not None) == (state == "open")

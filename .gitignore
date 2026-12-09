@@ -10,3 +10,5 @@ edge-gate/node_modules/
 .venv
 __pycache__/
 .stack-venv/
+theme-build/node_modules/
+theme-build/out/

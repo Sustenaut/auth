@@ -271,3 +271,10 @@ Feature: Team access by permission sets
     And the preview prints "ODD: release/night is a subgroup"
     When Keycloak starts again
     Then the realm is as the preview said
+
+  Scenario: Warnings fold under one count per kind, the red ones open
+    Given "carl" holds "plan" directly
+    And an empty set "estimate"
+    When the controller opens "/access/users"
+    Then the warnings say "1 set has nobody in it", open
+    And the warnings say "1 permission is held directly, not through a set", folded
