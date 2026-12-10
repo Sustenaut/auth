@@ -1,0 +1,13 @@
+# The upgrade scenario's direct dependencies (features/upgrade.feature): the stack scenarios' own
+# (tests/stack/requirements.txt), and what dev/prove.py's wallet sign-in needs beside them
+# (dev/wallet.py, the QR code). They need the local compose stack, so CI runs them in auth-proofs'
+# upgrade job, not ci, from requirements.lock (hashed, every transitive pin), made with:
+#   uv pip compile tests/upgrade/requirements.txt --generate-hashes --python-version 3.12 -o tests/upgrade/requirements.lock
+pytest==9.0.3
+pytest-bdd==8.1.0
+httpx==0.28.1
+playwright==1.58.0
+pyyaml==6.0.3
+cryptography==51.0.1
+zxing-cpp==3.2.2
+pillow==13.0.0

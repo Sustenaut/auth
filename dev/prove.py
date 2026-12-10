@@ -189,6 +189,12 @@ def main() -> int:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     api = admin()
+    # Start clean, as the other proofs do: an earlier run's accounts for Mari and Jaan (on a
+    # stack kept, or one upgraded from main's, auth-proofs' upgrade job) would take their sign-ins.
+    for person in (MARI, JAAN):
+        for old in api.get("/users", params={"firstName": person.given_name, "lastName": person.family_name,
+                                             "exact": "true"}).json():
+            api.delete(f"/users/{old['id']}").raise_for_status()
     before = api.get("/users/count").json()
 
     with sync_playwright() as pw:
