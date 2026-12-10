@@ -390,7 +390,7 @@
     {
       "clientId": "access-reader",
       "name": "The access converger's view of the realm",
-      "description": "Read-only: the convergence engine's check of the team realm's access (access-converge.py --status --reader). A service account with realm-management's view roles alone; it changes nothing. Its tokens carry kc-admin-api, the Admin API audience Keycloak 26.8.2 and later require.",
+      "description": "Read-only: the convergence engine's check of the team realm's access (access-converge.py --status --reader). A service account with realm-management's view roles alone; it changes nothing.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
