@@ -258,12 +258,12 @@ pg-backup @ https://github.com/Sustenaut/pg-backup/releases/download/v0.4.0/pg_b
 pluggy==1.7.0 \
     --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec \
     --hash=sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8
-pubdeploy @ https://github.com/Sustenaut/pubdeploy/releases/download/v0.17.2/pubdeploy-0.17.2-py3-none-any.whl \
-    --hash=sha256:ced1f5f6378982af8ca2ae98f967ab64feebd42287abf36423abaf4c37815724
-pubint==0.27.0 \
-    --hash=sha256:a3d80163301d2eb051f0c613e1e85deb415086e96d88816d7e2bace54b4cf9ce
-pubrules==0.57.1 \
-    --hash=sha256:9d702248daa708dc2d9e6aab9d76f1ae7a27dc97132af59299b47e02ffde9817
+pubdeploy @ https://github.com/Sustenaut/pubdeploy/releases/download/v0.18.0/pubdeploy-0.18.0-py3-none-any.whl \
+    --hash=sha256:a72b7acf12cff2c73d9460032d8d0f69c0fa43f12600b823ac5213f53014eca0
+pubint==0.27.1 \
+    --hash=sha256:431ca321d9a0617b1c18bcf0e70ae54d84936ee918b724fff237afb1af1ddb6d
+pubrules==0.57.2 \
+    --hash=sha256:7312af4e204f2a94cafa478da0ad16d949bf81bdf81cd7a57dd963e15675d4b8
 pubsec @ https://github.com/Sustenaut/pubsec/releases/download/v0.7.0/pubsec-0.7.0-py3-none-any.whl \
     --hash=sha256:f2a1aaa6e3aa5522cdc0730289511ff6d45a0e66d7ded657b405b54a025d327d
 pubtestrules==0.4.0 \
