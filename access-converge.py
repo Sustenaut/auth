@@ -43,6 +43,16 @@ is put back. Only an enabled controller may ask (--by), and never for themselves
 one controller is always left; a registrant (the realm's, or a domain client's, unless they are
 controller) is refused. An address with no account is nothing to remove, and an account
 already off keeps its first stamp.
+
+Put back and Resend invitation run alone too, asked by an enabled controller (--by), never for
+themselves. `--restore EMAIL --by EMAIL` puts back an account Remove person switched off and
+stamped: switched on again, the stamp gone, passkeys kept, and a new invitation. It refuses an
+account that is not both switched off and stamped (not Remove person's to undo) and one already
+deleted. It adds no set and no role: the account holds nothing until config names it again and
+a Fulfil runs, so the converger's rule (never touch a stamped account) still holds. `--resend
+EMAIL --by EMAIL` sends the invitation again, to an account switched on and not stamped. Both
+send it as the converger's invite does, for --client. --status says `invited` for an account
+with required actions still pending (it has not finished signing up).
 """
 
 import argparse
@@ -175,7 +185,8 @@ def status(admin: Admin, client_id: str) -> dict:
         realm_roles = {r["name"] for r in admin.get(f"/users/{user['id']}/role-mappings/realm/composite")}
         stamp = ((user.get("attributes") or {}).get(REMOVED_AT) or [None])[0]
         users[mail] = {"enabled": bool(user.get("enabled")), "removed": stamp,
-                       "controller": CONTROLLER in realm_roles, "sets": []}
+                       "controller": CONTROLLER in realm_roles, "sets": [],
+                       "invited": bool(user.get("requiredActions"))}
     sets = {}
     for group in admin.get("/groups?max=1000&briefRepresentation=false"):
         mappings = admin.get(f"/groups/{group['id']}/role-mappings")
@@ -328,6 +339,61 @@ def remove(admin: Admin, mail: str, by: str) -> list[str]:
     return done
 
 
+def asker(admin: Admin, mail: str, by: str, flag: str) -> tuple[str, str]:
+    """The address and who asked, both given, not the same, and the asker an enabled controller."""
+    mail, by = mail.strip().lower(), by.strip().lower()
+    if not mail or not by:
+        raise Refused(f"{flag} needs the address and --by who asked")
+    if mail == by:
+        raise Refused(f"nobody {flag[2:]}s themselves")
+    if not controls(admin, by):
+        raise Refused(f"{by} is not an enabled controller: only a controller may {flag[2:]}")
+    return mail, by
+
+
+def invite(admin: Admin, user: dict, client_id: str) -> None:
+    """The invitation, as the converger's invite operation sends it."""
+    admin.call("PUT", f"/users/{user['id']}/execute-actions-email?client_id={q(client_id)}&lifespan={INVITE_LIFESPAN}",
+               ["webauthn-register-passwordless"])
+
+
+def restore(admin: Admin, mail: str, by: str, client_id: str) -> list[str]:
+    """Put back: an account Remove person switched off and stamped, switched on again with the
+    stamp gone (passkeys kept), and a new invitation. It is put in no set and given no role: it
+    holds nothing until config names it again and a Fulfil runs."""
+    mail, by = asker(admin, mail, by, "--restore")
+    user = account(admin, mail)
+    if user is None:
+        raise Refused(f"{mail} has no account (deleted 30 days after removal): invite them as someone new")
+    attributes = dict(user.get("attributes") or {})
+    if user.get("enabled") or not attributes.get(REMOVED_AT):
+        raise Refused(f"{mail} was not removed by Remove person (not both switched off and stamped): "
+                      "nothing to put back")
+    client = client_of(admin, client_id)["clientId"]
+    attributes.pop(REMOVED_AT)
+    admin.call("PUT", f"/users/{user['id']}", {**user, "enabled": True, "attributes": attributes})
+    done = [f"switched {mail} on again and took the removed stamp away (asked by {by})"]
+    invite(admin, user, client)
+    done.append(f"sent {mail} a new invitation (the link works for 7 days); they are in no set until config says so")
+    return done
+
+
+def resend(admin: Admin, mail: str, by: str, client_id: str) -> list[str]:
+    """Sends someone's invitation again (a new phone, say): only to an account switched on and
+    not stamped removed."""
+    mail, by = asker(admin, mail, by, "--resend")
+    user = account(admin, mail)
+    if user is None:
+        raise Refused(f"{mail} has no account: the converger invites people config names")
+    if not user.get("enabled") or (user.get("attributes") or {}).get(REMOVED_AT):
+        raise Refused(f"{mail} is switched off or removed: put them back first")
+    invite(admin, user, client_of(admin, client_id)["clientId"])
+    return [f"sent {mail} the invitation again (asked by {by}; the link works for 7 days)"]
+
+
+ALONE = {"remove": remove, "restore": restore, "resend": resend}
+
+
 def main(argv: list[str], plan: "dict | str | None") -> int:
     parser = argparse.ArgumentParser(prog="access-converge.py")
     parser.add_argument("--status", action="store_true")
@@ -337,16 +403,22 @@ def main(argv: list[str], plan: "dict | str | None") -> int:
                         help="sign in as the realm's view-only client access-reader (AUTH_ACCESS_READER_SECRET); "
                              "only --status")
     parser.add_argument("--remove", metavar="EMAIL", help="Remove person: the address removed")
-    parser.add_argument("--by", metavar="EMAIL", help="with --remove: who asked")
+    parser.add_argument("--restore", metavar="EMAIL", help="Put back: the address removed earlier")
+    parser.add_argument("--resend", metavar="EMAIL", help="Resend invitation: the address invited")
+    parser.add_argument("--by", metavar="EMAIL", help="with --remove, --restore or --resend: who asked")
     args = parser.parse_args(argv)
     base = os.environ.get("KEYCLOAK_ADMIN_URL") or "http://127.0.0.1:30180"
     try:
-        if (plan is not None or args.remove is not None) and args.reader:
+        alone = [name for name in ALONE if getattr(args, name) is not None]
+        if (plan is not None or alone) and args.reader:
             raise Refused("the reader reads only: a plan is applied as the realm job's client")
-        if args.remove is not None:
-            if plan is not None or args.status:
-                raise Refused("--remove runs alone: no plan, no --status")
-            for line in remove(Admin(base, args.realm), args.remove, args.by or ""):
+        if alone:
+            if plan is not None or args.status or len(alone) > 1:
+                raise Refused(f"--{alone[0]} runs alone: no plan, no --status, no other action")
+            name = alone[0]
+            admin = Admin(base, args.realm)
+            extra = () if name == "remove" else (args.client,)
+            for line in ALONE[name](admin, getattr(args, name), args.by or "", *extra):
                 print(line, flush=True)
             return 0
         if plan is None:

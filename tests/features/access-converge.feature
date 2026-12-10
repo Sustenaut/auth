@@ -6,7 +6,8 @@ Feature: access-converge.py, the access converger's hands in the team realm
   docs-reviewers, the set data holding data, and the accounts anna@example.org (in data),
   owner@example.eu and boss@example.eu (controllers), gone@example.org (switched off) and
   founder@example.org (the realm's registrant; owner@example.eu is example.eu's, but is
-  controller).
+  controller), left@example.org (switched off and stamped removed by Remove person, a passkey
+  kept) and waiting@example.org (invited, not signed up yet).
 
   Background:
     Given the stand-in realm
@@ -18,6 +19,8 @@ Feature: access-converge.py, the access converger's hands in the team realm
     And the status's set "data" holds "data" with the members "anna@example.org"
     And the status says "owner@example.eu" is controller
     And the status says "gone@example.org" is switched off
+    And the status says "waiting@example.org" is invited
+    And the status says "anna@example.org" is not invited
     And the admin API was only read
 
   Scenario: --status --reader reads the realm as its view-only client
@@ -126,3 +129,39 @@ Feature: access-converge.py, the access converger's hands in the team realm
       | --remove anna@example.org --by owner@example.eu --reader              | the reader reads only                  |
       | --remove anna@example.org --by owner@example.eu --status              | --remove runs alone                    |
       | --remove anna@example.org                                             | --remove needs the address removed     |
+
+  Scenario: Put back switches a removed account on again, unstamped, in no set, with a new invitation
+    When access-converge.py puts back "left@example.org" as asked by "owner@example.eu"
+    Then it succeeds
+    And it prints "switched left@example.org on again and took the removed stamp away (asked by owner@example.eu)"
+    And it prints "sent left@example.org a new invitation"
+    And the stand-in's "left@example.org" is switched on, not stamped, and in no set
+    And the stand-in sent one invitation, to "left@example.org"
+
+  Scenario: Resend invitation sends it again
+    When access-converge.py resends "waiting@example.org"'s invitation as asked by "owner@example.eu"
+    Then it succeeds
+    And it prints "sent waiting@example.org the invitation again (asked by owner@example.eu"
+    And the stand-in sent one invitation, to "waiting@example.org"
+
+  Scenario Outline: What Put back and Resend invitation never do
+    When access-converge.py runs with "<args>"
+    Then it fails
+    And it says "<said>"
+    And the admin API was only read
+
+    Examples:
+      | args                                                                  | said                                          |
+      | --restore left@example.org --by anna@example.org                      | anna@example.org is not an enabled controller |
+      | --restore owner@example.eu --by owner@example.eu                      | nobody restores themselves                    |
+      | --restore gone@example.org --by owner@example.eu                      | was not removed by Remove person              |
+      | --restore anna@example.org --by owner@example.eu                      | was not removed by Remove person              |
+      | --restore nobody@example.org --by owner@example.eu                    | invite them as someone new                    |
+      | --restore left@example.org                                            | --restore needs the address and --by          |
+      | --restore left@example.org --by owner@example.eu --reader             | the reader reads only                         |
+      | --restore left@example.org --by owner@example.eu --remove anna@example.org | --remove runs alone                      |
+      | --resend left@example.org --by owner@example.eu                       | switched off or removed: put them back first  |
+      | --resend gone@example.org --by owner@example.eu                       | switched off or removed: put them back first  |
+      | --resend nobody@example.org --by owner@example.eu                     | nobody@example.org has no account             |
+      | --resend anna@example.org --by gone@example.org                       | gone@example.org is not an enabled controller |
+      | --resend anna@example.org --by owner@example.eu --status              | --resend runs alone                           |
