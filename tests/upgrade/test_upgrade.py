@@ -49,6 +49,7 @@ REALMS = ["sustenaut", "family", "team"]
 MEMBER = "upgrade.team@example.org"
 HOLDER = Person("EE-49003030000", "Liis", "Kask")
 SERVICES = {"keycloak": "sustenaut-auth-keycloak", "realm": "sustenaut-auth-realm"}
+STAND_INS = ("ns1", "trustlist", "hooks")
 STARTED = re.compile(r"Keycloak [\d.]+.* started in")
 
 
@@ -208,8 +209,10 @@ def replaced(world):
         subprocess.run(["docker", "tag", f"{image}:candidate", f"{image}:latest"], check=True)
     world["swapped"] = time.time()
     compose("stop", "keycloak")
-    # As the deploy does: the new image on the old volume, the database left running.
-    compose("up", "-d", "--no-build", "--no-deps", "--force-recreate", "keycloak")
+    # As the deploy does: the new image on the old volume, the database left running. The
+    # stand-ins that mount files from a tree (the nameserver's zones, the trust list, the hooks)
+    # move to this branch's tree too, where this branch's proofs write their records.
+    compose("up", "-d", "--no-build", "--no-deps", "--force-recreate", "keycloak", *STAND_INS)
     wait_until_up()
 
 
