@@ -618,8 +618,10 @@ page, https://convergence.sustenaut.eu/access, is where people see it and propos
 request on release-state) or act at once: **Remove person**, **Put back**, **Resend invitation**.
 The realm's own page at `/realms/team/access` is gone: that address, and any below it, sends
 people to the engine's page (303, `AccessMoved`, the address in `SUSTENAUT_ACCESS_PAGE_URL`; unset,
-404). The page's client `team-access` is out of `realm/team.json`; the realm import never deletes a
-client, so it is deleted by hand once in the admin console. People get permissions only by joining
+404). The page's client `team-access` is out of `realm/team.json`, and the realm job deleted it
+on the next deploy: in production keycloak-config-cli manages the clients it imported, so a client
+taken out of `realm/*.json` is deleted at the next deploy (clients a domain registered, like
+`sustenaut.eu`, are not its and stay). The local stack's realm job (`compose.yaml`) deletes none. People get permissions only by joining
 **permission sets**. Designs: https://claude.ai/artifact/StiwKN7JVPM8D3ZarD3RPT,
 https://claude.ai/artifact/9hynmKAMtEnWV2TVpoPVeN
 
