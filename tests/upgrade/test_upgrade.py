@@ -72,6 +72,12 @@ def migrated_to() -> str:
                    "select version from migration_model order by update_time desc, version desc limit 1").stdout.strip()
 
 
+def keycloak_said(event: str) -> str:
+    """Keycloak's log lines for an event type (its event log names the reason for a refusal)."""
+    log = compose("logs", "--no-color", "--tail", "2000", "keycloak", check=False).stdout
+    return "\n".join(line for line in log.splitlines() if event in line)[-3000:]
+
+
 def wait_until_up(timeout: float = 300) -> None:
     end = time.time() + timeout
     while time.time() < end:
@@ -192,6 +198,9 @@ def passkey(browser, world):
 def offline_token(world):
     claims = pt.jwt_claims(world["offline"]["refresh_token"])
     assert claims.get("typ") == "Offline", f"the refresh token is {claims.get('typ')}, not an offline token"
+    # It refreshes on main's Keycloak too: a refusal after the upgrade is then the upgrade's.
+    answer = pt.storage_refreshed(world["offline"])
+    assert answer.status_code == 200, f"refresh refused before the upgrade: {answer.status_code} {answer.text[:300]}"
 
 
 @given("what the realms hold is recorded")
@@ -283,7 +292,7 @@ def passkey_again(world):
 @then("the offline token still refreshes, for the same account")
 def offline_refreshes(world):
     answer = pt.storage_refreshed(world["offline"])
-    assert answer.status_code == 200, f"refresh refused: {answer.status_code} {answer.text[:300]}"
+    assert answer.status_code == 200, f"refresh refused: {answer.status_code} {answer.text[:300]}\n" + keycloak_said("REFRESH_TOKEN")
     assert pt.jwt_claims(answer.json()["access_token"])["sub"] == world["member"]
 
 
