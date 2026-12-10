@@ -10,9 +10,12 @@ or rewrites is. Nothing here knows our realms, so the same check fits any Keyclo
 
 from __future__ import annotations
 
+import base64
 from typing import Any
 
 import httpx
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 
 # Keys that tell list items apart, in the order tried: an item is matched by the first of them it has.
 IDENTITY = ("id", "kid", "clientId", "alias", "providerId", "name", "username")
@@ -66,12 +69,23 @@ def _client(api: httpx.Client, client: dict) -> dict:
     return {**client, **extra}
 
 
+def _key_of(key: dict) -> dict:
+    """A realm key, its certificate by the key it certifies: a generated key's self-signed
+    certificate (ecdsa-generated with ecGenerateCertificate) is made again, with new dates, each
+    time Keycloak starts, so a restart alone would change it. The key in it may not change."""
+    out = {k: key.get(k) for k in ("kid", "algorithm", "type", "use", "publicKey", "providerId")}
+    if key.get("certificate"):
+        cert = x509.load_der_x509_certificate(base64.b64decode(key["certificate"]))
+        out["certifiedKey"] = base64.b64encode(cert.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+    return out
+
+
 def realm(api: httpx.Client) -> dict:
     """One realm, api's base URL being its admin address (…/admin/realms/<realm>)."""
     return {
         "settings": _get(api, ""),
-        "keys": [{k: key.get(k) for k in ("kid", "algorithm", "type", "use", "publicKey", "certificate", "providerId")}
-                 for key in _get(api, "/keys")["keys"]],
+        "keys": [_key_of(key) for key in _get(api, "/keys")["keys"]],
         "users": [_user(api, u) for u in _get(api, "/users", max=10000, briefRepresentation="false")],
         "groups": _groups(api, _get(api, "/groups", max=10000, briefRepresentation="false")),
         "roles": _get(api, "/roles", max=10000, briefRepresentation="false"),

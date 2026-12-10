@@ -113,7 +113,7 @@ jobs:
           echo "$RUNNER_TEMP/no-ssh" >> "$GITHUB_PATH"
           rm -f ~/.ssh/config
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
       - name: Throwaway .env, test PKI, issuer keystore and DNSSEC keys
         run: |
@@ -216,7 +216,7 @@ jobs:
           echo "$RUNNER_TEMP/no-ssh" >> "$GITHUB_PATH"
           rm -f ~/.ssh/config
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
       - name: Throwaway .env, test PKI, issuer keystore and DNSSEC keys, for both trees
         run: |
