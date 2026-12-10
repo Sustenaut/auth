@@ -6,7 +6,7 @@
 # because the released v1.4.0 can only sign in users that already exist. The plugin
 # is AGPL-3.0: the patches are also served from the login page (themes/sustenaut).
 
-ARG KEYCLOAK_VERSION=26.8.0
+ARG KEYCLOAK_VERSION=26.8.2
 
 FROM docker.io/library/maven:3.9-eclipse-temurin-21 AS plugin
 ARG PLUGIN_REPO=https://github.com/ADORSYS-GIS/keycloak-oid4vp-plugin.git
