@@ -308,6 +308,9 @@ jobs:
             "$PY" dev/prove_family.py
           REALM_RERUN="docker compose run --rm -e IMPORT_REMOTESTATE_ENABLED=true -e IMPORT_MANAGED_CLIENT=full -e IMPORT_FILES_LOCATIONS=/config/team.json realm" \
             "$PY" dev/prove_team.py
+          # And the stack features after the team proof, as the team job runs them (tokens, the
+          # view-only reader): the reader is a client of our own calling the Admin API.
+          cd tests && "$PY" -m pytest -q stack
 
       - name: Collect the stack's logs
         if: failure()
