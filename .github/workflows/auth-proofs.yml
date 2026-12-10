@@ -11,9 +11,10 @@
 # tests/stack/ (tokens, the view-only reader) on its stack. On failure the proofs' screenshots and the
 # stack's logs are kept as an artifact, one per proof. ssh is disabled and the admin
 # scripts' server name is one that cannot resolve, so no job can ever reach the real
-# server. The last job's name, auth-proofs, is the check to require: it passes only when
-# every proof passed, or when the proofs were skipped because nothing they depend on
-# changed.
+# server. The upgrade job (tests/upgrade/, features/upgrade.feature) starts main's images
+# first and this branch's on the same database after, as a deploy does. The last job's
+# name, auth-proofs, is the check to require: it passes only when every proof and the
+# upgrade passed, or when they were skipped because nothing they depend on changed.
 name: auth-proofs
 
 on:
@@ -187,19 +188,147 @@ jobs:
         if: always()
         run: docker compose down -v --remove-orphans
 
+  # features/upgrade.feature: main's images first, on a database main's proofs fill, then this
+  # branch's image started on that same database, as a deploy does, and the proofs again on the
+  # upgraded stack. The proof jobs above start every image on an empty database, so a Keycloak
+  # bump's database migration is tested here alone. main's tree comes from the merge commit's
+  # first parent; both trees share one .env and one test PKI, and compose's project name
+  # (sustenaut-auth) is the same in both, so the second start finds the first one's volume.
+  upgrade:
+    name: upgrade
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUSTENAUT_SERVER: no-real-server.invalid
+      AUTH_UPGRADE_FROM: ${{ github.workspace }}/../auth-main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: No SSH from this job
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-ssh"
+          printf '#!/bin/sh\necho "ssh is disabled in auth-proofs: $*" >&2\nexit 97\n' > "$RUNNER_TEMP/no-ssh/ssh"
+          chmod +x "$RUNNER_TEMP/no-ssh/ssh"
+          echo "$RUNNER_TEMP/no-ssh" >> "$GITHUB_PATH"
+          rm -f ~/.ssh/config
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Throwaway .env, test PKI, issuer keystore and DNSSEC keys, for both trees
+        run: |
+          cp .env.example .env
+          sed -i "s/^KC_DB_PASSWORD=.*/KC_DB_PASSWORD=$(openssl rand -hex 16)/; s/^KC_ADMIN_PASSWORD=.*/KC_ADMIN_PASSWORD=$(openssl rand -hex 16)/; s/^SUSTENAUT_TEST_CLIENT_SECRET=.*/SUSTENAUT_TEST_CLIENT_SECRET=$(openssl rand -hex 16)/" .env
+          uv run dev/pki.py >> .env
+          uv run issuer-keystore.py local >> .env
+          uv run dev/dnskeys.py >> .env
+          git worktree add --detach "$AUTH_UPGRADE_FROM" HEAD^1
+          cp .env "$AUTH_UPGRADE_FROM/"
+          cp -r dev/.pki "$AUTH_UPGRADE_FROM/dev/"
+
+      # This branch's images first, under :candidate (the scenario's When tags them :latest);
+      # main's then, under the names compose starts. Both read main deploy's layer cache.
+      - name: Build this branch's image
+        uses: Sustenaut/pubhost/actions/docker-build@66eda35540c3484caa18ba55129570674fb00ad7 # v0.4.0
+        with:
+          tags: sustenaut-auth-keycloak:candidate
+          scope: auth
+      - name: Build this branch's realm image
+        uses: Sustenaut/pubhost/actions/docker-build@66eda35540c3484caa18ba55129570674fb00ad7 # v0.4.0
+        with:
+          tags: sustenaut-auth-realm:candidate
+          scope: auth-realm
+          context: realm
+      - name: Build main's image
+        uses: Sustenaut/pubhost/actions/docker-build@66eda35540c3484caa18ba55129570674fb00ad7 # v0.4.0
+        with:
+          tags: sustenaut-auth-keycloak:latest
+          scope: auth
+          context: ${{ env.AUTH_UPGRADE_FROM }}
+      - name: Build main's realm image
+        uses: Sustenaut/pubhost/actions/docker-build@66eda35540c3484caa18ba55129570674fb00ad7 # v0.4.0
+        with:
+          tags: sustenaut-auth-realm:latest
+          scope: auth-realm
+          context: ${{ env.AUTH_UPGRADE_FROM }}/realm
+
+      - name: Start main's stack
+        working-directory: ${{ env.AUTH_UPGRADE_FROM }}
+        run: |
+          docker compose up -d --no-build
+          docker compose wait realm || true
+          if [ "$(docker compose ps -a realm --format '{{.ExitCode}}')" != 0 ]; then
+            for s in realm keycloak; do
+              docker compose logs --no-color "$s" | grep -E -A3 'ERROR|Exception|Caused by' | tail -40
+            done
+            exit 1
+          fi
+
+      # What main's proofs leave behind is the database the upgrade starts on: accounts, wallet
+      # links, passkeys, registered apps, permission sets, sessions.
+      - name: Main's proofs, on main's stack
+        working-directory: ${{ env.AUTH_UPGRADE_FROM }}
+        run: |
+          uv run dev/prove.py
+          uv run dev/prove_family.py
+          uv run dev/prove_team.py
+
+      - name: The upgrade
+        run: |
+          python3 -m venv .upgrade-venv
+          tests/install-lock .upgrade-venv/bin/pip tests/upgrade/requirements.lock
+          cd tests && ../.upgrade-venv/bin/python -m pytest -q upgrade
+
+      # The proofs again, now on the database main's Keycloak made and this branch's migrated.
+      - name: This branch's proofs, on the upgraded stack
+        run: |
+          uv run dev/prove.py
+          REALM_RERUN="docker compose run --rm -e IMPORT_REMOTESTATE_ENABLED=true -e IMPORT_MANAGED_CLIENT=full -e IMPORT_FILES_LOCATIONS=/config/family.json realm" \
+            uv run dev/prove_family.py
+          REALM_RERUN="docker compose run --rm -e IMPORT_REMOTESTATE_ENABLED=true -e IMPORT_MANAGED_CLIENT=full -e IMPORT_FILES_LOCATIONS=/config/team.json realm" \
+            uv run dev/prove_team.py
+
+      - name: Collect the stack's logs
+        if: failure()
+        run: |
+          mkdir -p dev/.pki/logs
+          docker compose ps -a > dev/.pki/logs/ps.txt 2>&1 || true
+          for s in keycloak realm ns1 trustlist hooks mailpit db; do
+            docker compose logs --no-color "$s" > "dev/.pki/logs/$s.log" 2>&1 || true
+          done
+          cp -r "$AUTH_UPGRADE_FROM/dev/.pki/proof"* dev/.pki/logs/ 2>/dev/null || true
+
+      - name: Upload screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: auth-proofs-upgrade
+          path: |
+            dev/.pki/proof*/
+            dev/.pki/logs/
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+      - name: Tear the stack down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
   # The one check a ruleset requires. Skipped proofs pass only when the changes job
   # decided to skip them; anything else that isn't a success fails, a cancelled or failed
   # changes job included.
   auth-proofs:
     name: auth-proofs
     if: always()
-    needs: [changes, proof]
+    needs: [changes, proof, upgrade]
     runs-on: ubuntu-latest
     steps:
       - run: |
           echo "$RESULTS"
           echo "$RESULTS" | jq -e '
+            .changes.outputs.run as $run |
             .changes.result == "success" and
-            (.proof.result == "success" or
-             (.proof.result == "skipped" and .changes.outputs.run == "false"))' > /dev/null
+            ([.proof.result, .upgrade.result] | all(. == "success" or (. == "skipped" and $run == "false")))' > /dev/null
         env: { RESULTS: '${{ toJSON(needs) }}' }

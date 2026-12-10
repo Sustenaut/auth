@@ -10,3 +10,4 @@ edge-gate/node_modules/
 .venv
 __pycache__/
 .stack-venv/
+.upgrade-venv/
