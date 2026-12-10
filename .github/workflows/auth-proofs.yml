@@ -203,6 +203,9 @@ jobs:
     env:
       SUSTENAUT_SERVER: no-real-server.invalid
       AUTH_UPGRADE_FROM: ${{ github.workspace }}/../auth-main
+      # One hash-locked environment (tests/upgrade/requirements.lock) for the scenario and for
+      # both trees' scripts: it holds every dependency their script headers name.
+      PY: ${{ github.workspace }}/.upgrade-venv/bin/python
     steps:
       - uses: actions/checkout@v7
         with:
@@ -216,15 +219,18 @@ jobs:
           echo "$RUNNER_TEMP/no-ssh" >> "$GITHUB_PATH"
           rm -f ~/.ssh/config
 
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: The test environment, from its lock
+        run: |
+          python3 -m venv .upgrade-venv
+          tests/install-lock .upgrade-venv/bin/pip tests/upgrade/requirements.lock
 
       - name: Throwaway .env, test PKI, issuer keystore and DNSSEC keys, for both trees
         run: |
           cp .env.example .env
           sed -i "s/^KC_DB_PASSWORD=.*/KC_DB_PASSWORD=$(openssl rand -hex 16)/; s/^KC_ADMIN_PASSWORD=.*/KC_ADMIN_PASSWORD=$(openssl rand -hex 16)/; s/^SUSTENAUT_TEST_CLIENT_SECRET=.*/SUSTENAUT_TEST_CLIENT_SECRET=$(openssl rand -hex 16)/" .env
-          uv run dev/pki.py >> .env
-          uv run issuer-keystore.py local >> .env
-          uv run dev/dnskeys.py >> .env
+          "$PY" dev/pki.py >> .env
+          "$PY" issuer-keystore.py local >> .env
+          "$PY" dev/dnskeys.py >> .env
           git worktree add --detach "$AUTH_UPGRADE_FROM" HEAD^1
           cp .env "$AUTH_UPGRADE_FROM/"
           cp -r dev/.pki "$AUTH_UPGRADE_FROM/dev/"
@@ -272,24 +278,22 @@ jobs:
       - name: Main's proofs, on main's stack
         working-directory: ${{ env.AUTH_UPGRADE_FROM }}
         run: |
-          uv run dev/prove.py
-          uv run dev/prove_family.py
-          uv run dev/prove_team.py
+          "$PY" dev/prove.py
+          "$PY" dev/prove_family.py
+          "$PY" dev/prove_team.py
 
       - name: The upgrade
         run: |
-          python3 -m venv .upgrade-venv
-          tests/install-lock .upgrade-venv/bin/pip tests/upgrade/requirements.lock
-          cd tests && ../.upgrade-venv/bin/python -m pytest -q upgrade
+          cd tests && "$PY" -m pytest -q upgrade
 
       # The proofs again, now on the database main's Keycloak made and this branch's migrated.
       - name: This branch's proofs, on the upgraded stack
         run: |
-          uv run dev/prove.py
+          "$PY" dev/prove.py
           REALM_RERUN="docker compose run --rm -e IMPORT_REMOTESTATE_ENABLED=true -e IMPORT_MANAGED_CLIENT=full -e IMPORT_FILES_LOCATIONS=/config/family.json realm" \
-            uv run dev/prove_family.py
+            "$PY" dev/prove_family.py
           REALM_RERUN="docker compose run --rm -e IMPORT_REMOTESTATE_ENABLED=true -e IMPORT_MANAGED_CLIENT=full -e IMPORT_FILES_LOCATIONS=/config/team.json realm" \
-            uv run dev/prove_team.py
+            "$PY" dev/prove_team.py
 
       - name: Collect the stack's logs
         if: failure()
