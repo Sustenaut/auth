@@ -1,5 +1,5 @@
-"""Steps for features/tokens.feature, against the local compose stack, as
-test_permission_sets.py runs (its fixtures and Givens are this feature's too)."""
+"""Steps for features/tokens.feature, against the local compose stack (its
+fixtures and Givens are in conftest.py)."""
 
 from __future__ import annotations
 

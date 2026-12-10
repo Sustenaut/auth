@@ -10,24 +10,16 @@
 #
 #   SUSTENAUT_SERVER=sustenaut ./with-secrets ./export-access.sh > access.json
 #
-# With --preview it prints instead what the one-time move to permission sets
-# (PermissionSets.move, on Keycloak's first start) would do in a realm that has not had it,
-# and any odd data it would meet, each such line starting "ODD:" (scripts/permission_sets_preview.py,
-# which follows the Java step by step; the starter descriptions come from the file the move
-# reads):
-#
-#   SUSTENAUT_SERVER=sustenaut ./with-secrets ./export-access.sh --preview
-#
 # It talks to the admin API as admin-api.sh says, so it reaches production only when asked to by
 # name. Locally: KEYCLOAK_ADMIN_URL=http://localhost:8180 AUTH_CONFIG_CLIENT_SECRET=<KC_ADMIN_PASSWORD>.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")" && pwd)"
-case "${1:-}" in
-  "") plan=access_export.py ;;
-  --preview) plan=permission_sets_preview.py ;;
-  *) echo "usage: $0 [--preview]" >&2; exit 2 ;;
-esac
+if [ $# -ne 0 ]; then
+  echo "usage: $0" >&2
+  exit 2
+fi
+plan=access_export.py
 realm_name=${ACCESS_REALM:-team}
 # shellcheck source=admin-api.sh
 . "$root/admin-api.sh"

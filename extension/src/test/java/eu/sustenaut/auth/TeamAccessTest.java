@@ -66,14 +66,6 @@ class TeamAccessTest {
     }
 
     @Test
-    void status() {
-        assertEquals("removed", AccessPage.status(false, true, true));
-        assertEquals("active", AccessPage.status(true, true, false));
-        assertEquals("active", AccessPage.status(true, false, true));
-        assertEquals("invited", AccessPage.status(true, false, false));
-    }
-
-    @Test
     void rolesAreNamesOrNamesWithADescription() {
         assertEquals(List.of(new TeamAccess.Declared("plan", null), new TeamAccess.Declared("pub", "Read the viewer")),
                 TeamAccess.parse(List.of("plan", java.util.Map.of("name", "pub", "description", " Read the viewer "))));

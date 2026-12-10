@@ -24,7 +24,7 @@
     "realm": [
       {
         "name": "controller",
-        "description": "Holds every service role, and alone may change who has which (/realms/team/access)."
+        "description": "Holds every service role. Changed by hand only; who has which is release-state's access config, changed by pull requests from the convergence engine's /access."
       }
     ]
   },
@@ -265,29 +265,6 @@
     }
   ],
   "clients": [
-    {
-      "clientId": "team-access",
-      "name": "Team access",
-      "description": "Signs a controller in to the page at /realms/team/access (AccessPage). Public; the page reads the session, not the code. No other grant.",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": true,
-      "standardFlowEnabled": true,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false,
-      "fullScopeAllowed": false,
-      "rootUrl": "${authBaseUrl}",
-      "baseUrl": "/realms/team/access",
-      "redirectUris": ["/realms/team/access"],
-      "webOrigins": [],
-      "defaultClientScopes": ["basic"],
-      "optionalClientScopes": [],
-      "attributes": {
-        "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "+"
-      }
-    },
     {
       "clientId": "storage-cli",
       "name": "Uploading to storage from your own machine",

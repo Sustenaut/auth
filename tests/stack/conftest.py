@@ -1,7 +1,7 @@
 """What every feature run against the local compose stack shares (README "Run it"): the admin
-API's helpers, the controller signed in to the access page once, and the Givens that start
-the team realm clean and make permission sets. features/permission-sets.feature's and
-features/tokens.feature's steps both take them from here."""
+API's helpers, the controller's account, and the Givens that start the team realm clean and
+make permission sets. features/tokens.feature's and features/access-reader.feature's steps
+both take them from here."""
 
 from __future__ import annotations
 
@@ -57,8 +57,8 @@ def browser():
 
 
 @pytest.fixture(scope="module")
-def controller(api, browser):
-    """The controller's account (made if missing) and their browser, signed in to the page."""
+def controller(api):
+    """The controller's account (made if missing), holding the controller role."""
     me = pt.user(api, pt.CONTROLLER)
     if not me:
         api.post("/users", json={"username": pt.CONTROLLER, "email": pt.CONTROLLER, "emailVerified": True,
@@ -68,9 +68,7 @@ def controller(api, browser):
         api.put(f"/users/{me['id']}", json={**me, "enabled": True}).raise_for_status()
     role = api.get("/roles/controller").json()
     api.post(f"/users/{me['id']}/role-mappings/realm", json=[role]).raise_for_status()
-    context, page = pt.page_as(browser, pt.CONTROLLER)
-    yield context, page
-    context.close()
+    return me
 
 
 @pytest.fixture
