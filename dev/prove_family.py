@@ -394,10 +394,18 @@ def register(api: httpx.Client) -> None:
           own.text[:80])
     if own.status_code == 200:
         rat = own.json().get("registrationAccessToken", CLIENT["registration_access_token"])
-        added = dict(own.json(), redirectUris=[CALLBACK, "https://photos.example.net/oauth2/callback"])
-        ok = httpx.put(uri, headers={"Authorization": f"Bearer {rat}"}, json=added)
-        rat = ok.json().get("registrationAccessToken", rat) if ok.status_code == 200 else rat
-        check("...and add another service under the domain (photos.example.net)", ok.status_code == 200, ok.text[:100])
+        # Read, change, write, as an app would: the re-check (every 5 s here, weekly for real)
+        # can move sustenaut.app.nextCheck in between, and a sustenaut.* attribute sent back
+        # stale is refused ("cannot change"), so read again and retry, as an app would.
+        for _ in range(3):
+            added = dict(own.json(), redirectUris=[CALLBACK, "https://photos.example.net/oauth2/callback"])
+            ok = httpx.put(uri, headers={"Authorization": f"Bearer {rat}"}, json=added)
+            rat = ok.json().get("registrationAccessToken", rat) if ok.status_code == 200 else rat
+            if ok.status_code == 200 or "cannot change" not in ok.text:
+                break
+            own = httpx.get(uri, headers={"Authorization": f"Bearer {rat}"})
+            rat = own.json().get("registrationAccessToken", rat)
+        check("...and add another service under the domain (photos.example.net)", ok.status_code == 200, ok.text[:300])
         moved = dict(own.json(), redirectUris=["https://evil.example/oauth2/callback"])
         refused = httpx.put(uri, headers={"Authorization": f"Bearer {rat}"}, json=moved)
         check("...but not a redirect outside the domain", refused.status_code in (400, 403)
