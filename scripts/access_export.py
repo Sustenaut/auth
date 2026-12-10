@@ -5,7 +5,7 @@ changing nothing.
 
   python3 -I scripts/access_export.py < SNAPSHOT_JSON > access.json
 
-The snapshot is the one the preview reads (permission_sets_preview.py): realm, clients
+The snapshot export-access.sh takes through the admin API: realm, clients
 ([{domain, client, roles}]), top (the top-level group ids), groups and users. On stdout:
 {"access": {...}}, to go into state.json. On stderr: a line per thing the block does not
 keep or that a person should look at, each starting "NOTE:" or "ODD:", and a count.

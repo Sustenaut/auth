@@ -8,7 +8,7 @@
 # it has to report; anything not on the step's list runs the proofs. No secrets: .env,
 # the test PKI and trust list, the issuer keystore and the DNSSEC keys are throwaway,
 # made here by the README's own commands. The team proof's job also runs
-# tests/features/permission-sets.feature (tests/stack/) on its stack. On failure the proofs' screenshots and the
+# tests/stack/ (tokens, the view-only reader) on its stack. On failure the proofs' screenshots and the
 # stack's logs are kept as an artifact, one per proof. ssh is disabled and the admin
 # scripts' server name is one that cannot resolve, so no job can ever reach the real
 # server. The last job's name, auth-proofs, is the check to require: it passes only when
@@ -153,9 +153,9 @@ jobs:
           REALM_RERUN: ${{ matrix.realm-rerun }}
         run: uv run "dev/${{ matrix.script }}"
 
-      # The permission sets' rules, the three tabs and the move on start
-      # (tests/features/permission-sets.feature), on the team proof's stack.
-      - name: Permission sets
+      # The features that run on the local stack (tests/stack/: tokens.feature,
+      # access-reader.feature), on the team proof's stack.
+      - name: Stack features
         if: matrix.proof == 'team'
         run: |
           python3 -m venv .stack-venv

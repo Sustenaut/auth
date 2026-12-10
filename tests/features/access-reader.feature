@@ -2,7 +2,7 @@ Feature: access-reader, the team realm's view-only client for the convergence en
   The convergence engine's check reads the team realm every 30 minutes with access-converge.py
   --status --reader, in the cluster, as the realm's own client access-reader: a service account
   holding realm-management's view roles alone. It reads what the converger needs and can change
-  nothing. These run against the local compose stack, as features/permission-sets.feature does.
+  nothing. These run against the local compose stack (tests/stack/).
 
   Background:
     Given the team realm starts clean, with the permissions "opportunity, docs-reviewers"

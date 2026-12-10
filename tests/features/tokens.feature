@@ -5,7 +5,7 @@ Feature: A person's token from their own machine, for one of our services
   controller: storage-cli's the storage- roles alone, for storage; convergence-cli's every role,
   for the convergence engine, where a member of a gate's group reads that gate.
 
-  These run against the local compose stack, as features/permission-sets.feature does.
+  These run against the local compose stack (tests/stack/).
 
   Background:
     Given the team realm starts clean, with the permissions "opportunity, docs-reviewers, storage-docs-review"

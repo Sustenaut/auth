@@ -73,7 +73,7 @@ Feature: The access block, exported from the team realm as it stands
     When the export runs
     Then it notes "ODD: the set data's description is longer than 200 characters: shorten it on the page, then export again"
 
-  Scenario: The export script takes --preview or nothing else
+  Scenario: The export script takes no arguments
     When export-access.sh runs with "--frob"
     Then the exit code is 2
     And stderr mentions "usage:"

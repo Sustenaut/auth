@@ -86,6 +86,8 @@ services:
       KC_TRUSTSTORE_PATHS: /opt/keycloak/conf/dev-ca.pem
       KC_LOG_LEVEL: INFO,io.github.adorsysgis:debug,eu.sustenaut:debug
       SUSTENAUT_ISSUER_KEYSTORE_B64: ${SUSTENAUT_ISSUER_KEYSTORE_B64:?run issuer-keystore.py}
+      # /realms/team/access sends people here (the convergence engine's access page).
+      SUSTENAUT_ACCESS_PAGE_URL: https://convergence.sustenaut.eu/access
       # How often the app-registration re-check wakes up (default: hourly).
       SUSTENAUT_APP_CHECK_TICK_SECONDS: "2"
       # Accepted app-registration requests per source address per hour (default 10).

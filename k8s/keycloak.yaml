@@ -88,6 +88,10 @@ spec:
                 secretKeyRef:
                   name: auth-secrets
                   key: config-client-secret
+            # Where the team realm's old access page (/realms/team/access) now sends people:
+            # the convergence engine's access page. Unset, that address answers 404.
+            - name: SUSTENAUT_ACCESS_PAGE_URL
+              value: https://convergence.sustenaut.eu/access
             # The key of the team realm's access-state hash; the deploy walk makes it.
             # Optional so a deploy before that still starts (the endpoint answers 503).
             - name: SUSTENAUT_ACCESS_HASH_KEY
