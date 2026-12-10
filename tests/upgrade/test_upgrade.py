@@ -292,7 +292,15 @@ def passkey_again(world):
 @then("the offline token still refreshes, for the same account")
 def offline_refreshes(world):
     answer = pt.storage_refreshed(world["offline"])
-    assert answer.status_code == 200, f"refresh refused: {answer.status_code} {answer.text[:300]}\n" + keycloak_said("REFRESH_TOKEN")
+    if answer.status_code != 200:
+        header = json.loads(b64(world["offline"]["refresh_token"].split(".")[0]))
+        with httpx.Client(base_url=f"{pf.KC}/admin/realms/team", auth=admin_auth(), timeout=30) as api:
+            keys = [{k: key.get(k) for k in ("kid", "algorithm", "providerId", "status")}
+                    for key in api.get("/keys").json()["keys"]]
+        before = [{k: key.get(k) for k in ("kid", "algorithm", "providerId")} for key in world["before"]["team"]["keys"]]
+        raise AssertionError(f"refresh refused: {answer.status_code} {answer.text[:300]}\nthe token's header: {header}\n"
+                             f"the team realm's keys before the upgrade: {before}\nand now: {keys}\n"
+                             + keycloak_said("REFRESH_TOKEN"))
     assert pt.jwt_claims(answer.json()["access_token"])["sub"] == world["member"]
 
 
