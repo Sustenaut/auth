@@ -227,7 +227,12 @@ def replaced(world):
 
 @when("the realm job applies this branch's realms")
 def realm_job():
-    run = compose("run", "--rm", "--no-deps", "realm", check=False)
+    # As production's realm job runs it (k8s/realm-job.yaml): remote state on, so it removes only
+    # what it made itself. The compose default (off, for two files in one realm) would delete
+    # every component a changed realm file does not name, the realm's generated keys included.
+    run = compose("run", "--rm", "--no-deps", "-e", "IMPORT_REMOTESTATE_ENABLED=true", "-e", "IMPORT_MANAGED_CLIENT=full",
+                  "-e", "IMPORT_FILES_LOCATIONS=/config/sustenaut.json,/config/family.json,/config/team.json",
+                  "realm", check=False)
     assert run.returncode == 0, f"the realm job failed (exit {run.returncode}):\n{(run.stdout + run.stderr)[-3000:]}"
 
 

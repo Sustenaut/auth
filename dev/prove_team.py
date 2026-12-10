@@ -884,7 +884,11 @@ def the_hash(api: httpx.Client, browser) -> None:
           first.status_code == 200 and re.fullmatch("[0-9a-f]{64}", first.json().get("hash", "")) is not None
           and list(first.json()) == ["hash"] and first.headers.get("cache-control") == "no-store", first.text[:100])
     other = {"clientId": "other.example", "secret": "other-secret-for-the-proof", "enabled": True, "protocol": "openid-connect",
-             "publicClient": False, "attributes": {"sustenaut.app.state": "active", "sustenaut.app.domain": "other.example"}}
+             "publicClient": False, "attributes": {"sustenaut.app.state": "active", "sustenaut.app.domain": "other.example",
+                                                   # No record stands behind it: the 2-second re-check must
+                                                   # leave it alone (it would change it while it is deleted).
+                                                   "sustenaut.app.nextCheck": str(int(time.time()) + 86400),
+                                                   "sustenaut.app.misses": "0"}}
     api.post("/clients", json=other).raise_for_status()
     refused = {
         "no credentials": httpx.get(url).status_code,
