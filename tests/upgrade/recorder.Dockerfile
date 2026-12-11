@@ -6,7 +6,8 @@
 FROM docker.io/library/python:3.12-slim
 WORKDIR /recorder
 COPY recorder.requirements.lock ./
-RUN pip install --no-cache-dir --require-hashes -r recorder.requirements.lock
+# Wheels only: no package's build script runs here.
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r recorder.requirements.lock
 COPY state.py compare.py recorder.py ./
 USER 65534:65534
 ENTRYPOINT ["python", "/recorder/recorder.py"]
