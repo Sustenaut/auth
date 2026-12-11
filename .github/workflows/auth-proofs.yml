@@ -36,6 +36,7 @@ jobs:
     outputs:
       run: ${{ steps.changes.outputs.run }}
       upgrade: ${{ steps.changes.outputs.upgrade }}
+      build: ${{ steps.changes.outputs.build }}
     steps:
       # A pull request's HEAD is its merge commit, and so is a merge queue group's (the queue
       # merges): the depth brings the parents to diff.
@@ -55,12 +56,17 @@ jobs:
           changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
           echo "Changed files:"
           echo "$changed"
-          run=false upgrade=false
+          run=false upgrade=false build=false
           [ -n "$changed" ] || run=true upgrade=true
           while read -r file; do
             # The upgrade job (17 min) runs only for what Keycloak itself is built from: the
             # Dockerfile (its version), the plugin and its patches, our providers, the entrypoint
             # (the nightly's bumps, in practice), and for the upgrade test itself.
+            # What Keycloak is built from alone: such a change also pushes the candidate images
+            # for step 2 (the check on a restored copy of the real database).
+            case "$file" in
+              Dockerfile|docker-entrypoint.sh|plugin-patches/*|extension/*) build=true ;;
+            esac
             case "$file" in
               Dockerfile|docker-entrypoint.sh|plugin-patches/*|extension/*|tests/upgrade/*|tests/features/upgrade.feature|.github/workflows/auth-proofs.yml) upgrade=true ;;
             esac
@@ -80,6 +86,7 @@ jobs:
           [ "$upgrade" = true ] || echo "Skipping the upgrade: nothing Keycloak is built from changed."
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
   proof:
     name: ${{ matrix.script }}
@@ -214,6 +221,9 @@ jobs:
     if: needs.changes.outputs.upgrade == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
     env:
       SUSTENAUT_SERVER: no-real-server.invalid
       AUTH_UPGRADE_FROM: ${{ github.workspace }}/../auth-main
@@ -311,6 +321,25 @@ jobs:
           # And the stack features after the team proof, as the team job runs them (tokens, the
           # view-only reader): the reader is a client of our own calling the Admin API.
           cd tests && "$PY" -m pytest -q stack
+
+      # Step 2 checks a Keycloak bump on a restored copy of the real database, in the cluster,
+      # with the images that passed here: pushed as pr-<head sha> to the public packages main
+      # deploys from (a deploy only ever uses main's commit tags). Only for a pull request from
+      # this repository that changes what Keycloak is built from, never a fork or the merge queue.
+      # auth-images-cleanup.yml deletes them when the pull request closes, or after 7 days.
+      - name: Push the candidate images for step 2
+        if: >-
+          github.event_name == 'pull_request' && needs.changes.outputs.build == 'true' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          TAG: pr-${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag sustenaut-auth-keycloak:candidate "ghcr.io/sustenaut/sustenaut-auth:${TAG}"
+          docker tag sustenaut-auth-realm:candidate "ghcr.io/sustenaut/sustenaut-auth-realm:${TAG}"
+          docker push "ghcr.io/sustenaut/sustenaut-auth:${TAG}"
+          docker push "ghcr.io/sustenaut/sustenaut-auth-realm:${TAG}"
+          docker logout ghcr.io
 
       - name: Collect the stack's logs
         if: failure()

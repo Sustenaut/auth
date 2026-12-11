@@ -1,0 +1,49 @@
+# Deletes the candidate images auth-proofs pushes for step 2 (pr-<head sha>, in the packages
+# sustenaut-auth and sustenaut-auth-realm): a pull request's when it closes, and every one older
+# than 7 days each night. Only a version whose every tag is pr-…: an image main also tagged (same
+# layers, same digest) is one a deploy may run, and stays.
+name: auth-images-cleanup
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: auth-images-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete step 2's candidate images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          for package in sustenaut-auth sustenaut-auth-realm; do
+            page=1
+            while :; do
+              versions=$(gh api "orgs/Sustenaut/packages/container/${package}/versions?per_page=100&page=${page}")
+              [ "$(jq length <<< "$versions")" -gt 0 ] || break
+              jq -r --arg head "pr-${HEAD_SHA}" --arg cutoff "$cutoff" '
+                .[] | (.metadata.container.tags // []) as $tags
+                | select(($tags | length) > 0 and all($tags[]; startswith("pr-")))
+                | select((($head != "pr-") and ($tags | index($head))) or .created_at < $cutoff)
+                | "\(.id) \($tags | join(","))"' <<< "$versions" |
+              while read -r id tags; do
+                echo "Deleting ${package} ${tags} (version ${id})"
+                gh api -X DELETE "orgs/Sustenaut/packages/container/${package}/versions/${id}"
+              done
+              page=$((page + 1))
+            done
+          done

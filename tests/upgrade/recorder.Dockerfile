@@ -1,0 +1,12 @@
+# Step 2's recorder (recorder.py): what a Keycloak holds, read through its admin API, and the
+# private comparison of two such records. pg-backup's upgrade-check runs it beside a restored copy
+# of the real database, once against live's Keycloak and once against the candidate. Built from
+# main only (auth.yml), so a pull request can never change what judges its own bump on real data.
+# Build context: tests/upgrade.
+FROM docker.io/library/python:3.12-slim
+WORKDIR /recorder
+COPY recorder.requirements.lock ./
+RUN pip install --no-cache-dir --require-hashes -r recorder.requirements.lock
+COPY state.py compare.py recorder.py ./
+USER 65534:65534
+ENTRYPOINT ["python", "/recorder/recorder.py"]
