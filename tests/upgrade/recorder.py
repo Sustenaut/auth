@@ -5,7 +5,7 @@ the same record and comparison as the upgrade scenario, as a command in its own 
     recorder.py compare before.json after.json
 
 record signs in to the Keycloak at URL (its base, as http://10.43.0.12:8080) with the client
-credentials in KC_CLIENT_ID and KC_CLIENT_SECRET, a service account of the master realm (in step 2,
+credentials in ADMIN_ID and ADMIN_SECRET, a service account of the master realm (in step 2,
 the throwaway one `kc.sh bootstrap-admin service` made on the copy), and prints
 {"version": the server's Keycloak version, "realms": what state.record reads} as JSON.
 
@@ -57,9 +57,9 @@ def record(url: str, realms: list[str]) -> dict:
 
     import state
 
-    client_id, secret = os.environ.get("KC_CLIENT_ID"), os.environ.get("KC_CLIENT_SECRET")
+    client_id, secret = os.environ.get("ADMIN_ID"), os.environ.get("ADMIN_SECRET")
     if not client_id or not secret:
-        raise SystemExit("recorder: KC_CLIENT_ID and KC_CLIENT_SECRET name the master realm's admin service account")
+        raise SystemExit("recorder: ADMIN_ID and ADMIN_SECRET name the master realm's admin service account")
     auth = client_credentials(url, client_id, secret)
     info = httpx.get(f"{url}/admin/serverinfo", auth=auth, timeout=60)
     info.raise_for_status()
