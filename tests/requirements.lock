@@ -262,10 +262,10 @@ pubdeploy @ https://github.com/Sustenaut/pubdeploy/releases/download/v0.18.0/pub
     --hash=sha256:a72b7acf12cff2c73d9460032d8d0f69c0fa43f12600b823ac5213f53014eca0
 pubint==0.27.1 \
     --hash=sha256:431ca321d9a0617b1c18bcf0e70ae54d84936ee918b724fff237afb1af1ddb6d
-pubrules==0.57.2 \
-    --hash=sha256:7312af4e204f2a94cafa478da0ad16d949bf81bdf81cd7a57dd963e15675d4b8
-pubsec @ https://github.com/Sustenaut/pubsec/releases/download/v0.7.0/pubsec-0.7.0-py3-none-any.whl \
-    --hash=sha256:f2a1aaa6e3aa5522cdc0730289511ff6d45a0e66d7ded657b405b54a025d327d
+pubrules==0.58.1 \
+    --hash=sha256:f3fed4ff75fc9e040d144d25fd6f0f0ba8f02ba8a167de29cc44854e94ba2f03
+pubsec @ https://github.com/Sustenaut/pubsec/releases/download/v0.8.0/pubsec-0.8.0-py3-none-any.whl \
+    --hash=sha256:637d5e508a067e6b0b21f9216fa421413ece6229a412e6c68e273aa20f852f7e
 pubtestrules==0.4.0 \
     --hash=sha256:1f08bd47ffd00780af0aadd21b588608e357d335c931e00f5f184dfbbd2c9143
 Pygments==2.21.0 \
