@@ -1,6 +1,6 @@
 # auth: shared sign-in (local proof)
 
-Keycloak 26.8.0 with the [ADORSYS OpenID4VP plugin](https://github.com/ADORSYS-GIS/keycloak-oid4vp-plugin)
+Keycloak 26.8.2 with the [ADORSYS OpenID4VP plugin](https://github.com/ADORSYS-GIS/keycloak-oid4vp-plugin)
 (AGPL-3.0, with the two small patches in `plugin-patches/`). In the realm `sustenaut`, people sign in only with an
 EU Digital Identity Wallet, by presenting their PID (person identification data).
 There are no passwords, no registration form and no reset flow. Design:
@@ -51,7 +51,7 @@ clients' redirect URIs), so run it in one checkout at a time.
 
 | Path | What |
 |---|---|
-| `Dockerfile` | Keycloak 26.8.0 + the plugin built from a pinned commit with `plugin-patches/` applied + our providers (`extension/`) + dnsjava (pinned, checksum), `kc.sh build`, runs `start --optimized`. |
+| `Dockerfile` | Keycloak 26.8.2 + the plugin built from a pinned commit with `plugin-patches/` applied + our providers (`extension/`) + dnsjava (pinned, checksum), `kc.sh build`, runs `start --optimized`. |
 | `plugin-patches/` | Our changes to the AGPL plugin, also served from the login page (AGPL section 13): 0001 runs required actions after a wallet sign-in; 0002 records which profile (PID or member credential) the wallet answered. |
 | `issuer-keystore.py` | Makes the PKCS#12 keystore with the key that signs member credentials (an ES256 key with a certificate from our own small CA: Keycloak's HAIP check refuses self-signed signing certificates). |
 | `docker-entrypoint.sh` | Writes that keystore from the environment into the realm's keystore folder, then starts Keycloak. |

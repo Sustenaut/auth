@@ -108,6 +108,17 @@ def record(admin: str, auth: httpx.Auth, realms: list[str]) -> dict:
     return out
 
 
+# What a difference line never shows the value of, only that it changed: secrets and credential
+# data (the step 2 run reads a restored copy of real data, whose job logs must not hold them).
+SECRET = ("clientSecret", "secret", "credentials", "credentialData", "secretData", "registrationAccessToken")
+
+
+def _shown(value: Any, path: str) -> str:
+    if any(f".{name}" in path for name in SECRET):
+        return "<redacted>"
+    return f"{value!r:.120}"
+
+
 def _key(item: Any) -> Any:
     if isinstance(item, dict):
         for field in IDENTITY:
@@ -120,19 +131,19 @@ def vanished_or_changed(before: Any, after: Any, path: str = "") -> list[str]:
     """Where after lacks or differs from what before holds, one line each."""
     if isinstance(before, dict):
         if not isinstance(after, dict):
-            return [f"{path}: was an object, now {after!r:.120}"]
+            return [f"{path}: was an object, now {_shown(after, path)}"]
         found = []
         for key, value in before.items():
             if key in IGNORED:
                 continue
             if key not in after:
-                found.append(f"{path}.{key}: gone (was {value!r:.120})")
+                found.append(f"{path}.{key}: gone (was {_shown(value, f'{path}.{key}')})")
             else:
                 found += vanished_or_changed(value, after[key], f"{path}.{key}")
         return found
     if isinstance(before, list):
         if not isinstance(after, list):
-            return [f"{path}: was a list, now {after!r:.120}"]
+            return [f"{path}: was a list, now {_shown(after, path)}"]
         keyed = {_key(item): item for item in after if _key(item) is not None}
         found = []
         for index, item in enumerate(before):
@@ -144,8 +155,8 @@ def vanished_or_changed(before: Any, after: Any, path: str = "") -> list[str]:
                 else:
                     found.append(f"{where}: gone")
             elif item not in after:
-                found.append(f"{path}[{index}]: {item!r:.120} gone")
+                found.append(f"{path}[{index}]: {_shown(item, path)} gone")
         return found
     if before != after:
-        return [f"{path}: {before!r:.120} -> {after!r:.120}"]
+        return [f"{path}: {_shown(before, path)} -> {_shown(after, path)}"]
     return []

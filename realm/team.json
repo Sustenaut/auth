@@ -399,7 +399,8 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "fullScopeAllowed": true
+      "fullScopeAllowed": true,
+      "defaultClientScopes": ["basic", "roles", "web-origins", "acr", "profile", "email", "kc-admin-api"]
     },
     {
       "clientId": "account",

@@ -21,8 +21,8 @@ Feature: This branch's Keycloak takes over the database main's left behind
     And Keycloak started without errors
     And nothing that was recorded changed or vanished
     When the realm job applies this branch's realms
-    Then the team member's browser is still signed in
+    Then the offline token still refreshes, for the same account
+    And the team member's browser is still signed in
     And the team member signs in with their passkey, to the same account
-    And the offline token still refreshes, for the same account
     And the wallet signs in with its member credential, to the same account
     And the tokens issued before the upgrade still verify against the realms' keys

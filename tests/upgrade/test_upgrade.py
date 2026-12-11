@@ -72,6 +72,12 @@ def migrated_to() -> str:
                    "select version from migration_model order by update_time desc, version desc limit 1").stdout.strip()
 
 
+def keycloak_said(event: str) -> str:
+    """Keycloak's log lines for an event type (its event log names the reason for a refusal)."""
+    log = compose("logs", "--no-color", "--tail", "2000", "keycloak", check=False).stdout
+    return "\n".join(line for line in log.splitlines() if event in line)[-3000:]
+
+
 def wait_until_up(timeout: float = 300) -> None:
     end = time.time() + timeout
     while time.time() < end:
@@ -192,6 +198,9 @@ def passkey(browser, world):
 def offline_token(world):
     claims = pt.jwt_claims(world["offline"]["refresh_token"])
     assert claims.get("typ") == "Offline", f"the refresh token is {claims.get('typ')}, not an offline token"
+    # It refreshes on main's Keycloak too: a refusal after the upgrade is then the upgrade's.
+    answer = pt.storage_refreshed(world["offline"])
+    assert answer.status_code == 200, f"refresh refused before the upgrade: {answer.status_code} {answer.text[:300]}"
 
 
 @given("what the realms hold is recorded")
@@ -218,7 +227,12 @@ def replaced(world):
 
 @when("the realm job applies this branch's realms")
 def realm_job():
-    run = compose("run", "--rm", "--no-deps", "realm", check=False)
+    # As production's realm job runs it (k8s/realm-job.yaml): remote state on, so it removes only
+    # what it made itself. The compose default (off, for two files in one realm) would delete
+    # every component a changed realm file does not name, the realm's generated keys included.
+    run = compose("run", "--rm", "--no-deps", "-e", "IMPORT_REMOTESTATE_ENABLED=true", "-e", "IMPORT_MANAGED_CLIENT=full",
+                  "-e", "IMPORT_FILES_LOCATIONS=/config/sustenaut.json,/config/family.json,/config/team.json",
+                  "realm", check=False)
     assert run.returncode == 0, f"the realm job failed (exit {run.returncode}):\n{(run.stdout + run.stderr)[-3000:]}"
 
 
@@ -283,7 +297,15 @@ def passkey_again(world):
 @then("the offline token still refreshes, for the same account")
 def offline_refreshes(world):
     answer = pt.storage_refreshed(world["offline"])
-    assert answer.status_code == 200, f"refresh refused: {answer.status_code} {answer.text[:300]}"
+    if answer.status_code != 200:
+        header = json.loads(b64(world["offline"]["refresh_token"].split(".")[0]))
+        with httpx.Client(base_url=f"{pf.KC}/admin/realms/team", auth=admin_auth(), timeout=30) as api:
+            keys = [{k: key.get(k) for k in ("kid", "algorithm", "providerId", "status")}
+                    for key in api.get("/keys").json()["keys"]]
+        before = [{k: key.get(k) for k in ("kid", "algorithm", "providerId")} for key in world["before"]["team"]["keys"]]
+        raise AssertionError(f"refresh refused: {answer.status_code} {answer.text[:300]}\nthe token's header: {header}\n"
+                             f"the team realm's keys before the upgrade: {before}\nand now: {keys}\n"
+                             + keycloak_said("REFRESH_TOKEN"))
     assert pt.jwt_claims(answer.json()["access_token"])["sub"] == world["member"]
 
 
