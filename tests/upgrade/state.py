@@ -17,13 +17,9 @@ import httpx
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
-# Keys that tell list items apart, in the order tried: an item is matched by the first of them it has.
-IDENTITY = ("id", "kid", "clientId", "alias", "providerId", "name", "username")
-
-# Keys a server is free to change between two reads without anything having changed, each with
-# why. Empty until an upgrade shows one: add it here, never by loosening the comparison.
-IGNORED: set[str] = set()
-
+# The comparison (one way, by identity keys, secrets redacted) lives in compare.py, which the
+# recorder image and ci's suite use without httpx; it is re-exported here for the upgrade steps.
+from compare import IDENTITY, IGNORED, SECRET, vanished_or_changed  # noqa: F401
 
 def _get(api: httpx.Client, path: str, **params) -> Any:
     answer = api.get(path, params=params or None)
@@ -106,57 +102,3 @@ def record(admin: str, auth: httpx.Auth, realms: list[str]) -> dict:
         with httpx.Client(base_url=f"{admin}/admin/realms/{name}", auth=auth, timeout=60) as api:
             out[name] = realm(api)
     return out
-
-
-# What a difference line never shows the value of, only that it changed: secrets and credential
-# data (the step 2 run reads a restored copy of real data, whose job logs must not hold them).
-SECRET = ("clientSecret", "secret", "credentials", "credentialData", "secretData", "registrationAccessToken")
-
-
-def _shown(value: Any, path: str) -> str:
-    if any(f".{name}" in path for name in SECRET):
-        return "<redacted>"
-    return f"{value!r:.120}"
-
-
-def _key(item: Any) -> Any:
-    if isinstance(item, dict):
-        for field in IDENTITY:
-            if item.get(field) is not None:
-                return (field, item[field])
-    return None
-
-
-def vanished_or_changed(before: Any, after: Any, path: str = "") -> list[str]:
-    """Where after lacks or differs from what before holds, one line each."""
-    if isinstance(before, dict):
-        if not isinstance(after, dict):
-            return [f"{path}: was an object, now {_shown(after, path)}"]
-        found = []
-        for key, value in before.items():
-            if key in IGNORED:
-                continue
-            if key not in after:
-                found.append(f"{path}.{key}: gone (was {_shown(value, f'{path}.{key}')})")
-            else:
-                found += vanished_or_changed(value, after[key], f"{path}.{key}")
-        return found
-    if isinstance(before, list):
-        if not isinstance(after, list):
-            return [f"{path}: was a list, now {_shown(after, path)}"]
-        keyed = {_key(item): item for item in after if _key(item) is not None}
-        found = []
-        for index, item in enumerate(before):
-            key = _key(item)
-            if key is not None:
-                where = f"{path}[{key[0]}={key[1]}]"
-                if key in keyed:
-                    found += vanished_or_changed(item, keyed[key], where)
-                else:
-                    found.append(f"{where}: gone")
-            elif item not in after:
-                found.append(f"{path}[{index}]: {_shown(item, path)} gone")
-        return found
-    if before != after:
-        return [f"{path}: {_shown(before, path)} -> {_shown(after, path)}"]
-    return []

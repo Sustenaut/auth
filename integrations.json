@@ -38,6 +38,8 @@
     {
       "plugin": "github.ghcr",
       "paths": [
+        ".github/workflows/auth-candidate.yml",
+        ".github/workflows/auth-images-cleanup.yml",
         ".github/workflows/auth.yml",
         "k8s/"
       ],
@@ -46,6 +48,7 @@
     {
       "plugin": "github.repo-ops",
       "paths": [
+        ".github/workflows/auth-images-cleanup.yml",
         "scripts/go-live-terraform-ci.sh"
       ],
       "mode": "required"

@@ -1,0 +1,59 @@
+# Step 2's candidate images: a branch of this repository that changes what Keycloak is built from
+# (the nightly's bumps, in practice) gets its images pushed as candidate-<commit> to the public
+# packages main deploys from, for the convergence engine to try on a restored copy of the real
+# database in the cluster. A deploy only ever uses main's commit tags. A push, never a pull
+# request: a fork can't run it, and no pull request workflow gets to write packages. The engine
+# tries a commit only once auth-proofs, the upgrade job included, passed on its pull request.
+# auth-images-cleanup.yml deletes the images.
+name: auth-candidate
+
+on:
+  push:
+    branches-ignore: [main, "gh-readonly-queue/**"]
+    paths:
+      - Dockerfile
+      - docker-entrypoint.sh
+      - plugin-patches/**
+      - extension/**
+      - realm/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auth-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/sustenaut/sustenaut-auth
+  REALM_IMAGE: ghcr.io/sustenaut/sustenaut-auth-realm
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        uses: Sustenaut/pubhost/actions/docker-build@66eda35540c3484caa18ba55129570674fb00ad7 # v0.4.0
+        with:
+          tags: ${{ env.IMAGE }}:candidate-${{ github.sha }}
+          scope: auth
+      - name: Build the realm image
+        uses: Sustenaut/pubhost/actions/docker-build@66eda35540c3484caa18ba55129570674fb00ad7 # v0.4.0
+        with:
+          tags: ${{ env.REALM_IMAGE }}:candidate-${{ github.sha }}
+          scope: auth-realm
+          context: realm
+
+      - name: Push the candidate images
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "${IMAGE}:candidate-${GITHUB_SHA}"
+          docker push "${REALM_IMAGE}:candidate-${GITHUB_SHA}"
+          docker logout ghcr.io

@@ -1,0 +1,48 @@
+# Deletes step 2's candidate images (candidate-<commit>, in the packages sustenaut-auth and
+# sustenaut-auth-realm, pushed by auth-candidate.yml): when a branch is deleted (its pull request
+# merged or closed), each whose commit is no open pull request's head; and each night, every one
+# older than 7 days. Only a version whose every tag is candidate-…: an image main also tagged
+# (same layers, same digest) is one a deploy may run, and stays.
+name: auth-images-cleanup
+
+on:
+  delete:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auth-images-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read
+    steps:
+      - name: Delete step 2's candidate images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ON_DELETE: ${{ github.event_name == 'delete' }}
+        run: |
+          cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          heads=$(gh api "repos/${REPO}/pulls?state=open&per_page=100" --jq '[.[].head.sha | "candidate-" + .]')
+          for package in sustenaut-auth sustenaut-auth-realm; do
+            gh api "orgs/Sustenaut/packages/container/${package}/versions?per_page=100" |
+            jq -r --argjson heads "$heads" --arg cutoff "$cutoff" --arg on_delete "$ON_DELETE" '
+              .[] | (.metadata.container.tags // []) as $tags
+              | select(($tags | length) > 0 and all($tags[]; startswith("candidate-")))
+              | select(.created_at < $cutoff or ($on_delete == "true" and all($tags[]; . as $t | $heads | index($t) | not)))
+              | "\(.id) \($tags | join(","))"' |
+            while read -r id tags; do
+              echo "Deleting ${package} ${tags} (version ${id})"
+              gh api -X DELETE "orgs/Sustenaut/packages/container/${package}/versions/${id}"
+            done
+          done
