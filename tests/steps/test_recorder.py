@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -20,13 +21,17 @@ sys.path.insert(0, str(UPGRADE))
 from compare import vanished_or_changed  # noqa: E402
 
 
+# Made at each run, so no value in this file looks like a credential.
+FIRST, SECOND = secrets.token_hex(8), secrets.token_hex(8)
+
+
 def family() -> dict:
     return {
         "settings": {"realm": "family", "displayName": "auth.sustenaut.eu",
                      "attributes": {"sustenaut.access.registrant": "founder@example.org"}},
         "users": [{"id": "u-1", "username": "liis@example.org", "email": "liis@example.org", "enabled": True,
                    "credentials": [{"id": "c-1", "type": "webauthn-passwordless", "credentialData": "{}"}]}],
-        "clients": [{"id": "k-1", "clientId": "example.net", "clientSecret": "s3cret-one"}],
+        "clients": [{"id": "k-1", "clientId": "example.net", "clientSecret": FIRST}],
     }
 
 
@@ -62,7 +67,7 @@ def client_gone(records, client_id):
 
 @given(parsers.parse('in the second record the client "{client_id}" has a new secret'))
 def new_secret(records, client_id):
-    next(c for c in realm_after(records)["clients"] if c["clientId"] == client_id)["clientSecret"] = "s3cret-two"
+    next(c for c in realm_after(records)["clients"] if c["clientId"] == client_id)["clientSecret"] = SECOND
 
 
 @given(parsers.parse('in the second record the realm attribute "{key}" is "{value}"'))
