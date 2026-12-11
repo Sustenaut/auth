@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: auth-images-cleanup
@@ -23,6 +22,8 @@ jobs:
   cleanup:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      packages: write
     steps:
       - name: Delete step 2's candidate images
         env:
