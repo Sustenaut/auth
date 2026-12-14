@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -q -B package
 FROM docker.io/library/maven:3.9-eclipse-temurin-21 AS dnsjava
 ARG DNSJAVA_VERSION=3.6.5
 ARG DNSJAVA_SHA256=d1208e39e4ba17ec643ac5832b8b17dcaf5e3ae28f8c65904a755e23523cd94a
-RUN curl -fsSL -o /dnsjava.jar "https://repo1.maven.org/maven2/dnsjava/dnsjava/${DNSJAVA_VERSION}/dnsjava-${DNSJAVA_VERSION}.jar" \
+RUN curl -fsSL --proto =https --tlsv1.2 -o /dnsjava.jar "https://repo1.maven.org/maven2/dnsjava/dnsjava/${DNSJAVA_VERSION}/dnsjava-${DNSJAVA_VERSION}.jar" \
  && echo "${DNSJAVA_SHA256}  /dnsjava.jar" | sha256sum -c -
 
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION} AS build

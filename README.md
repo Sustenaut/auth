@@ -22,9 +22,9 @@ Sustenaut k3s server at Hetzner (`shared-infra/infra/hetzner.tf`), deployed by
 
 ```sh
 cp .env.example .env            # then fill it in as the comments in .env.example say
-uv run dev/pki.py >> .env       # test PID provider, trust list, TLS cert in dev/.pki/
-uv run issuer-keystore.py local >> .env   # the key that signs member credentials
-uv run dev/dnskeys.py >> .env   # local DNSSEC keys for example.net (the example tenant) and sustenaut.eu (family, team proofs)
+uv run --locked dev/pki.py >> .env       # test PID provider, trust list, TLS cert in dev/.pki/
+uv run --locked issuer-keystore.py local >> .env   # the key that signs member credentials
+uv run --locked dev/dnskeys.py >> .env   # local DNSSEC keys for example.net (the example tenant) and sustenaut.eu (family, team proofs)
 podman compose up -d --build    # or docker compose; podman needs a compose provider (uvx podman-compose)
 uv run dev/prove.py             # end-to-end checks in a headless Chrome
 uv run dev/prove_family.py      # the family realm's checks (invitation, email link and code, passkey)

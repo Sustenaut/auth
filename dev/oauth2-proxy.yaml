@@ -35,6 +35,7 @@ spec:
       labels:
         app: oauth2-proxy
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

@@ -124,13 +124,15 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
+      # Each script's dependencies come from its own lock (<script>.lock, `uv lock --script`),
+      # as wheels only.
       - name: Throwaway .env, test PKI, issuer keystore and DNSSEC keys
         run: |
           cp .env.example .env
           sed -i "s/^KC_DB_PASSWORD=.*/KC_DB_PASSWORD=$(openssl rand -hex 16)/; s/^KC_ADMIN_PASSWORD=.*/KC_ADMIN_PASSWORD=$(openssl rand -hex 16)/; s/^SUSTENAUT_TEST_CLIENT_SECRET=.*/SUSTENAUT_TEST_CLIENT_SECRET=$(openssl rand -hex 16)/" .env
-          uv run dev/pki.py >> .env
-          uv run issuer-keystore.py local >> .env
-          uv run dev/dnskeys.py >> .env
+          uv run --locked --no-build dev/pki.py >> .env
+          uv run --locked --no-build issuer-keystore.py local >> .env
+          uv run --locked --no-build dev/dnskeys.py >> .env
 
       # auth.yml's scopes, so a pull request reads the cache main's deploy writes; the
       # tags are the names compose gives these two images.
