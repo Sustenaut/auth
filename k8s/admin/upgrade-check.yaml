@@ -83,11 +83,15 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, watch, create, patch, delete]
+  # Logs of the app and the recorder's pods only; exec into the restore only (WAL-G, psql,
+  # pg_ctl). The pods rule above cannot be narrowed: a run lists and deletes them all.
   - apiGroups: [""]
     resources: [pods/log]
+    resourceNames: [app, record-before, record-after, compare]
     verbs: [get]
   - apiGroups: [""]
     resources: [pods/exec]
+    resourceNames: [restore]
     verbs: [create, get]
   - apiGroups: [""]
     resources: [secrets, configmaps]
