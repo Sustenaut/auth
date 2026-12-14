@@ -27,7 +27,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: auth
@@ -36,10 +35,14 @@ concurrency:
 env:
   IMAGE: ghcr.io/sustenaut/sustenaut-auth
   REALM_IMAGE: ghcr.io/sustenaut/sustenaut-auth-realm
+  RECORDER_IMAGE: ghcr.io/sustenaut/sustenaut-auth-recorder
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
 
@@ -118,3 +121,39 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "deploy@${SERVER}" auth < "${RUNNER_TEMP}/auth.yaml"
+
+  # Step 2's recorder (tests/upgrade/recorder.Dockerfile), the image that judges a Keycloak bump on
+  # a restored copy of the real database. Built from main only, so a pull request never changes
+  # what judges it. Its own job: a failure here (the package not public yet after its first push)
+  # never holds up a deploy.
+  recorder:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the recorder image
+        uses: Sustenaut/pubhost/actions/docker-build@66eda35540c3484caa18ba55129570674fb00ad7 # v0.4.0
+        with:
+          tags: ${{ env.RECORDER_IMAGE }}:${{ github.sha }}
+          scope: auth-recorder
+          context: tests/upgrade
+          file: tests/upgrade/recorder.Dockerfile
+
+      - name: Check the recorder compares
+        run: |
+          docker run --rm "${RECORDER_IMAGE}:${GITHUB_SHA}" --help >/dev/null
+
+      - name: Push the recorder image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "${RECORDER_IMAGE}:${GITHUB_SHA}"
+          docker logout ghcr.io
+          if ! docker manifest inspect "${RECORDER_IMAGE}:${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "::error::${RECORDER_IMAGE} can't be pulled without a token: make the package public (github.com/orgs/Sustenaut/packages, ${RECORDER_IMAGE##*/}, Package settings, Change visibility)."
+            exit 1
+          fi
