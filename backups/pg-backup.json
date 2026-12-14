@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Sustenaut/pg-backup/v0.4.0/src/pg_backup/pg-backup.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Sustenaut/pg-backup/v0.4.1/src/pg_backup/pg-backup.schema.json",
   "server": "sustenaut",
   "namespace": "auth",
   "statefulset": "postgres",
@@ -31,5 +31,25 @@
       "sustenaut",
       "team"
     ]
+  },
+  "upgrade": {
+    "namespace": "auth-upgrade",
+    "container": "keycloak",
+    "pod": "backups/upgrade-app.json",
+    "recorder": {
+      "image": "ghcr.io/sustenaut/sustenaut-auth-recorder:bd2728c109da14c2c3cc5bc1549181f1cae95ef9@sha256:ffa9d9f736468e3cf4c2cbb4b0f30452a84400caf5c02a5c5e3e4be858af5aeb",
+      "record": [
+        "record",
+        "http://${APP_HOST}:8080",
+        "--realms",
+        "family,sustenaut,team"
+      ],
+      "compare": [
+        "compare",
+        "${BEFORE}",
+        "${AFTER}"
+      ]
+    },
+    "version_query": "select version from migration_model order by update_time desc, version desc limit 1"
   }
 }

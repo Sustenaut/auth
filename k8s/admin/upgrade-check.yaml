@@ -1,0 +1,203 @@
+# Applied by the deploy walk over the admin channel (pubrules.json's k8s.manifests need):
+# the deploy identity may make no namespace, network policy or RBAC.
+#
+# pg-backup's upgrade-check (backups/pg-backup.json's upgrade block) tries a candidate
+# Keycloak image on a restored copy of last night's backup, in the fixed namespace
+# auth-upgrade, and empties it after each run. This file makes what stays there between
+# runs: the namespace, its network policies, the ServiceAccount the restore reads the WAL
+# bucket as (sustenaut-auth-wal-read, Sustenaut/shared-infra's infra/services-identity.tf
+# maps auth-upgrade/postgres to it), and the ServiceAccount upgrade-check runs as, in auth.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: auth-upgrade
+---
+# What upgrade-check reads in auth: the live image, the PostgreSQL image, and the WAL key
+# and credential the restore copies. Nothing it can write.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: upgrade-check
+  namespace: auth
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: upgrade-check-read
+  namespace: auth
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [keycloak]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: [postgres]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [auth-wal]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [wal-google-credential]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: upgrade-check-read
+  namespace: auth
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: upgrade-check-read
+subjects:
+  - kind: ServiceAccount
+    name: upgrade-check
+    namespace: auth
+---
+# No pod here gets a Kubernetes API token unless its manifest asks for one (none does).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: auth-upgrade
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgres
+  namespace: auth-upgrade
+automountServiceAccountToken: false
+---
+# A run's pods, Secrets and ConfigMap, made and deleted by each run. No RBAC, no other kind.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: upgrade-check
+  namespace: auth-upgrade
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get, list, create, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: upgrade-check
+  namespace: auth-upgrade
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: upgrade-check
+subjects:
+  - kind: ServiceAccount
+    name: upgrade-check
+    namespace: auth
+---
+# Closed by default: nothing in or out but what the policies below open.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: closed
+  namespace: auth-upgrade
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# The restore: WAL-G reaches Google (STS and the WAL bucket) over HTTPS, by name; the app
+# reaches its PostgreSQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore
+  namespace: auth-upgrade
+spec:
+  podSelector:
+    matchLabels:
+      pg-backup/role: restore
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              pg-backup/role: app
+      ports:
+        - port: 5432
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - port: 443
+---
+# The app (live image, then the candidate): its PostgreSQL by address and nothing else,
+# not even DNS (its pod has none). Only the recorder reaches it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app
+  namespace: auth-upgrade
+spec:
+  podSelector:
+    matchLabels:
+      pg-backup/role: app
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              pg-backup/role: recorder
+      ports:
+        - port: 8080
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              pg-backup/role: restore
+      ports:
+        - port: 5432
+---
+# The recorder (and compare, which needs no network): the app's HTTP port, by address.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: recorder
+  namespace: auth-upgrade
+spec:
+  podSelector:
+    matchLabels:
+      pg-backup/role: recorder
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              pg-backup/role: app
+      ports:
+        - port: 8080

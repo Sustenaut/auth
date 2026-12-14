@@ -189,6 +189,7 @@ Every run can run again: what is ready is left alone. In order:
 | `gcp.workload-identity` `backup` | that the nightly dump's ServiceAccount may act as `sustenaut-auth-backup` (`infra/`'s account) through the `services` Workload Identity pool, so the upload needs no key (`k8s/google-credential.yaml`); the grant is Terraform's (shared-infra's `infra/services-identity.tf`) and only proposed |
 | the Secret `auth-secrets` | made from the eight values below and the access-hash key; Keycloak restarted |
 | `pg.database` | the WAL archive's two keys in Bitwarden and the Secret `auth-wal`, as `./backups/pg-backup setup-secrets` makes them; then PostgreSQL, the archive and the last base backup checked |
+| `k8s.manifests` `k8s/admin/upgrade-check.yaml` | what pg-backup's `upgrade-check` keeps between runs: the namespace `auth-upgrade` and its network policies, its `postgres` ServiceAccount (the WAL bucket's reader, by Workload Identity), and the ServiceAccount `upgrade-check` in `auth` with its two Roles. The deploy identity may make none of these, so an admin's walk applies it |
 | `DEPLOY_AUTH` and the rollout | the gate on, once everything before it is ready, and `auth.yml` run and waited for |
 | `service.health` | `https://auth.sustenaut.eu/realms/team/.well-known/openid-configuration` answers 200, and the CronJob `backup` (the nightly dump) succeeded in the last 24 hours; when it has not, a Job is run from it |
 
@@ -298,6 +299,13 @@ Two layers, both off the server and in Finland:
 
 **Setting up, restoring and the drill:** the scripts in [`backups/`](backups/README.md), and
 its README for when to run which and what their results mean.
+
+**Trying a Keycloak upgrade on last night's data:** `./backups/pg-backup upgrade-check --candidate IMAGE`
+restores the latest backup into `auth-upgrade`, starts the live image on it, then the candidate on the
+same copy, and reads both with the recorder (`tests/upgrade/recorder.py`): anything vanished or
+changed, the database not at the candidate's version, or new ERROR lines fail it. It prints no value
+from the copy, and empties `auth-upgrade` after. The upgrade block in `backups/pg-backup.json` and
+`backups/upgrade-app.json` (the Keycloak pod, with no DNS and no route but to its PostgreSQL) say how.
 
 **Putting a restore back** is a separate, deliberate step:
 
