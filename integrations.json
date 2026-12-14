@@ -41,6 +41,7 @@
         ".github/workflows/auth-candidate.yml",
         ".github/workflows/auth-images-cleanup.yml",
         ".github/workflows/auth.yml",
+        "backups/pg-backup.json",
         "k8s/"
       ],
       "mode": "required"

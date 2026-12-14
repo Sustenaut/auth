@@ -36,8 +36,9 @@ from cryptography.x509.oid import NameOID
 OUT = Path(__file__).resolve().parent / ".pki"
 PROVIDER_ID = "SUSTENAUT-TEST-PID-PROVIDER"
 ROGUE_ID = "ROGUE-PID-PROVIDER"
-LOTE_TYPE = "http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"
-PID_ISSUANCE = "http://uri.etsi.org/19602/SvcType/PID/Issuance"
+# ETSI TS 119 602 identifiers: URIs that name a type, never fetched.
+LOTE_TYPE = "http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"  # NOSONAR
+PID_ISSUANCE = "http://uri.etsi.org/19602/SvcType/PID/Issuance"  # NOSONAR
 NOW = dt.datetime.now(dt.timezone.utc)
 
 

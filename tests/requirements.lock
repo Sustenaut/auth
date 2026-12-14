@@ -253,15 +253,15 @@ parse==1.22.4 \
 parse_type==0.6.6 \
     --hash=sha256:3ca79bbe71e170dfccc8ec6c341edfd1c2a0fc1e5cfd18330f93af938de2348c \
     --hash=sha256:513a3784104839770d690e04339a8b4d33439fcd5dd99f2e4580f9fc1097bfb2
-pg-backup @ https://github.com/Sustenaut/pg-backup/releases/download/v0.4.0/pg_backup-0.4.0-py3-none-any.whl \
-    --hash=sha256:cc03bb75b18a11334f84425e5fa9a7c05a92e578625f32ca4805924b8e6b49ee
+pg-backup @ https://github.com/Sustenaut/pg-backup/releases/download/v0.4.1/pg_backup-0.4.1-py3-none-any.whl \
+    --hash=sha256:abcffdc353c1cceee9bc63df72af6e1b96abe352c7448a26bef14251d8207176
 pluggy==1.7.0 \
     --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec \
     --hash=sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8
 pubdeploy @ https://github.com/Sustenaut/pubdeploy/releases/download/v0.18.0/pubdeploy-0.18.0-py3-none-any.whl \
     --hash=sha256:a72b7acf12cff2c73d9460032d8d0f69c0fa43f12600b823ac5213f53014eca0
-pubint==0.27.1 \
-    --hash=sha256:431ca321d9a0617b1c18bcf0e70ae54d84936ee918b724fff237afb1af1ddb6d
+pubint==0.27.3 \
+    --hash=sha256:2ece78ee9b058c96ca6a2635342c5bcf930ae3a3a382ef0fb55cc6cf0339642c
 pubrules==0.58.1 \
     --hash=sha256:f3fed4ff75fc9e040d144d25fd6f0f0ba8f02ba8a167de29cc44854e94ba2f03
 pubsec @ https://github.com/Sustenaut/pubsec/releases/download/v0.8.0/pubsec-0.8.0-py3-none-any.whl \

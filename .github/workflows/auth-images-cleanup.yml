@@ -34,8 +34,19 @@ jobs:
         run: |
           cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
           heads=$(gh api "repos/${REPO}/pulls?state=open&per_page=100" --jq '[.[].head.sha | "candidate-" + .]')
+          # Every page of versions, read before any is deleted, so a delete moves no version
+          # onto a page already read. gh's --paginate can stop after the first page.
+          versions() {
+            local page=1 got
+            while :; do
+              got=$(gh api "orgs/Sustenaut/packages/container/$1/versions?per_page=100&page=${page}")
+              [[ $(jq length <<<"$got") -gt 0 ]] || break
+              jq -c '.[]' <<<"$got"
+              page=$((page + 1))
+            done
+          }
           for package in sustenaut-auth sustenaut-auth-realm; do
-            gh api "orgs/Sustenaut/packages/container/${package}/versions?per_page=100" |
+            versions "$package" | jq -s '.' |
             jq -r --argjson heads "$heads" --arg cutoff "$cutoff" --arg on_delete "$ON_DELETE" '
               .[] | (.metadata.container.tags // []) as $tags
               | select(($tags | length) > 0 and all($tags[]; startswith("candidate-")))
