@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Sustenaut/pg-backup/v0.4.1/src/pg_backup/pg-backup.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Sustenaut/pg-backup/v0.4.2/src/pg_backup/pg-backup.schema.json",
   "server": "sustenaut",
   "namespace": "auth",
   "statefulset": "postgres",
