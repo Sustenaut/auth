@@ -47,12 +47,12 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build the image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: ${{ env.IMAGE }}:${{ github.sha }}
           scope: auth
       - name: Build the realm image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: ${{ env.REALM_IMAGE }}:${{ github.sha }}
           scope: auth-realm
@@ -138,7 +138,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build the recorder image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: ${{ env.RECORDER_IMAGE }}:${{ github.sha }}
           scope: auth-recorder

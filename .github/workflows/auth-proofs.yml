@@ -137,12 +137,12 @@ jobs:
       # auth.yml's scopes, so a pull request reads the cache main's deploy writes; the
       # tags are the names compose gives these two images.
       - name: Build the image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: sustenaut-auth-keycloak:latest
           scope: auth
       - name: Build the realm image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: sustenaut-auth-realm:latest
           scope: auth-realm
@@ -254,24 +254,24 @@ jobs:
       # This branch's images first, under :candidate (the scenario's When tags them :latest);
       # main's then, under the names compose starts. Both read main deploy's layer cache.
       - name: Build this branch's image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: sustenaut-auth-keycloak:candidate
           scope: auth
       - name: Build this branch's realm image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: sustenaut-auth-realm:candidate
           scope: auth-realm
           context: realm
       - name: Build main's image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: sustenaut-auth-keycloak:latest
           scope: auth
           context: ${{ env.AUTH_UPGRADE_FROM }}
       - name: Build main's realm image
-        uses: Sustenaut/pubhost/actions/docker-build@b20e4c3cbfcc92c94ae61d30a9afa576b9efc1c3 # v0.5.0
+        uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
         with:
           tags: sustenaut-auth-realm:latest
           scope: auth-realm
