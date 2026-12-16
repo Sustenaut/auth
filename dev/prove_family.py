@@ -291,6 +291,23 @@ def make_user(api: httpx.Client, email: str) -> None:
     api.post("/users", json={"username": email, "email": email, "emailVerified": True, "enabled": True}).raise_for_status()
 
 
+def own_put(uri: str, rat: str, change) -> tuple[httpx.Response, dict, str]:
+    """Read the domain's client with its registration access token, change it, write it back, as
+    an app would. The re-check (every 5 s here, weekly for real) can move sustenaut.app.nextCheck
+    in between, and a sustenaut.* attribute sent back stale is refused ("cannot change"), so read
+    again and retry, as an app would. Gives the write's answer, the last read and the token."""
+    own = httpx.get(uri, headers={"Authorization": f"Bearer {rat}"})
+    rat = own.json().get("registrationAccessToken", rat)
+    for _ in range(3):
+        ok = httpx.put(uri, headers={"Authorization": f"Bearer {rat}"}, json=change(own.json()))
+        rat = ok.json().get("registrationAccessToken", rat) if ok.status_code == 200 else rat
+        if ok.status_code == 200 or "cannot change" not in ok.text:
+            break
+        own = httpx.get(uri, headers={"Authorization": f"Bearer {rat}"})
+        rat = own.json().get("registrationAccessToken", rat)
+    return ok, own.json(), rat
+
+
 def register(api: httpx.Client) -> None:
     """The portal's domain registers for sign-in, as a tenant's setup script does; the refusals around it."""
     for old in [c for c in api.get("/clients").json() if c.get("attributes", {}).get("sustenaut.app.state")]:
@@ -394,19 +411,9 @@ def register(api: httpx.Client) -> None:
           own.text[:80])
     if own.status_code == 200:
         rat = own.json().get("registrationAccessToken", CLIENT["registration_access_token"])
-        # Read, change, write, as an app would: the re-check (every 5 s here, weekly for real)
-        # can move sustenaut.app.nextCheck in between, and a sustenaut.* attribute sent back
-        # stale is refused ("cannot change"), so read again and retry, as an app would.
-        for _ in range(3):
-            added = dict(own.json(), redirectUris=[CALLBACK, "https://photos.example.net/oauth2/callback"])
-            ok = httpx.put(uri, headers={"Authorization": f"Bearer {rat}"}, json=added)
-            rat = ok.json().get("registrationAccessToken", rat) if ok.status_code == 200 else rat
-            if ok.status_code == 200 or "cannot change" not in ok.text:
-                break
-            own = httpx.get(uri, headers={"Authorization": f"Bearer {rat}"})
-            rat = own.json().get("registrationAccessToken", rat)
+        ok, last, rat = own_put(uri, rat, lambda c: dict(c, redirectUris=[CALLBACK, "https://photos.example.net/oauth2/callback"]))
         check("...and add another service under the domain (photos.example.net)", ok.status_code == 200, ok.text[:300])
-        moved = dict(own.json(), redirectUris=["https://evil.example/oauth2/callback"])
+        moved = dict(last, redirectUris=["https://evil.example/oauth2/callback"])
         refused = httpx.put(uri, headers={"Authorization": f"Bearer {rat}"}, json=moved)
         check("...but not a redirect outside the domain", refused.status_code in (400, 403)
               and "https://evil.example/oauth2/callback" not in (client_rep(api, DOMAIN) or {}).get("redirectUris", []),
@@ -778,14 +785,11 @@ def removal(api: httpx.Client, browser) -> None:
     # Self-service: "Remove my access" (kc_action=sustenaut-leave), cancel and confirm. The
     # portal sends it back to a page of its own, /left, outside oauth2-proxy (which can't take a
     # sign-in it did not start): register.py adds that redirect with the registration token.
-    uri = CLIENT["registration_client_uri"]
-    own = httpx.get(uri, headers={"Authorization": f"Bearer {CLIENT['registration_access_token']}"})
-    rat = own.json().get("registrationAccessToken", CLIENT["registration_access_token"])
-    added = httpx.put(uri, headers={"Authorization": f"Bearer {rat}"},
-                      json=dict(own.json(), redirectUris=sorted(set(own.json()["redirectUris"]) | {LEFT})))
-    CLIENT["registration_access_token"] = added.json().get("registrationAccessToken", rat) if added.status_code == 200 else rat
+    added, _, CLIENT["registration_access_token"] = own_put(
+        CLIENT["registration_client_uri"], CLIENT["registration_access_token"],
+        lambda c: dict(c, redirectUris=sorted(set(c["redirectUris"]) | {LEFT})))
     check("the domain adds its leave page (share.example.net/left) as a redirect URI with its registration token",
-          added.status_code == 200 and LEFT in (client_rep(api, DOMAIN) or {}).get("redirectUris", []), added.text[:100])
+          added.status_code == 200 and LEFT in (client_rep(api, DOMAIN) or {}).get("redirectUris", []), added.text[:300])
 
     context = browser.new_context()
     portal = Portal(context)
