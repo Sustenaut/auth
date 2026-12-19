@@ -7,8 +7,5 @@
   },
   "scripts": {
     "test": "cucumber-js"
-  },
-  "overrides": {
-    "semver@>=7.0.0 <7.8.6": ">=7.8.6 <8.0.0"
   }
 }
