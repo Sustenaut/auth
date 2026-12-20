@@ -58,5 +58,8 @@ ENV KC_DB=postgres \
     KC_FEATURES=oid4vc-vci,oid4vc-vci-preauth-code \
     KC_HEALTH_ENABLED=true \
     KC_CACHE=ispn
+# Keycloak's own unprivileged user (uid 1000), as the base image already runs it; said
+# here so the final stage states it.
+USER 1000
 ENTRYPOINT ["/opt/keycloak/bin/sustenaut-entrypoint.sh"]
 CMD ["start", "--optimized"]
