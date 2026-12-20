@@ -1,0 +1,9 @@
+# The deploy's patch for a Keycloak version change (auth.yml, "Render the manifests"): stop the
+# old pod before the new one starts. Two Keycloak versions in one Infinispan cluster are
+# supported only across a patch release, and a new minor migrates the database under the
+# old pod, so a version change must not roll. Not in kustomization.yaml's resources: the
+# deploy adds it only when the version moves. Two slots (step 3) replace this.
+- op: replace
+  path: /spec/strategy
+  value:
+    type: Recreate

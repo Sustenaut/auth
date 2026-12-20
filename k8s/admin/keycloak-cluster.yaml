@@ -1,0 +1,29 @@
+# Keycloak's cluster ports (k8s/keycloak.yaml) admit only Keycloak pods of this namespace:
+# Infinispan's data port 7800 and its failure detection port 57800 (7800 + JGroups' fd offset
+# 50000). Anything else reaching them could join the cluster and read or change cached
+# sessions and users. HTTP (8080) and the management port (9000, kubelet probes) stay open
+# as before. A standby slot in another namespace cannot join through this; it also gets its
+# own cluster name (step 3).
+# An admin object: sustenaut-deploy's Role can't write NetworkPolicies, so the deploy walk
+# applies it (pubrules.json's k8s.manifests need).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak
+  namespace: auth
+spec:
+  podSelector:
+    matchLabels:
+      app: keycloak
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 8080
+        - port: 9000
+    - from:
+        - podSelector:
+            matchLabels:
+              app: keycloak
+      ports:
+        - port: 7800
+        - port: 57800

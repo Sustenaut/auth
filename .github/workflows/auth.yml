@@ -41,10 +41,15 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     permissions:
+      # actions: read finds the last deployed commit (Render the manifests).
+      actions: read
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The last deployed commit's Dockerfile, for the version check below.
+          fetch-depth: 0
 
       - name: Build the image
         uses: Sustenaut/pubhost/actions/docker-build@51bb361ab4fca81c22b99b8299fbbbf09bf8875f # v0.5.1
@@ -95,10 +100,29 @@ jobs:
         working-directory: k8s
         env:
           FAMILY_TENANT_DOMAIN: ${{ vars.FAMILY_TENANT_DOMAIN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ ! "${FAMILY_TENANT_DOMAIN}" =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]]; then
             echo "::error::Set the Actions variable FAMILY_TENANT_DOMAIN to the family realm's tenant domain (README, Deploying)."
             exit 1
+          fi
+          # A Keycloak version change must not roll (k8s/recreate.yaml): compare with the commit of
+          # the last successful run of this workflow on main. No such run, or a commit this clone
+          # can't read, counts as a change: Recreate costs a minute of sign-in, a mixed cluster more.
+          version_at() { git show "$1:Dockerfile" 2>/dev/null | sed -n 's/^ARG KEYCLOAK_VERSION=//p'; }
+          deployed=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/auth.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')
+          was=$( [ -n "$deployed" ] && version_at "$deployed" || true )
+          now=$(version_at HEAD)
+          if [ -z "$now" ]; then
+            echo "::error::Dockerfile has no ARG KEYCLOAK_VERSION= line."
+            exit 1
+          fi
+          if [ "$was" = "$now" ]; then
+            echo "Keycloak ${now}, as deployed (${deployed}): rolling."
+          else
+            echo "::notice::Keycloak ${was:-unknown} -> ${now}: Recreate, not rolling."
+            kustomize edit add patch --path recreate.yaml --kind Deployment --name keycloak
           fi
           kustomize edit add configmap auth-deploy --from-literal="FAMILY_TENANT_DOMAIN=${FAMILY_TENANT_DOMAIN}"
           kustomize edit set image "${IMAGE}=${IMAGE}:${GITHUB_SHA}" "${REALM_IMAGE}=${REALM_IMAGE}:${GITHUB_SHA}"

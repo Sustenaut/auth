@@ -2,7 +2,8 @@
 # One replica, rolled: a deploy starts the new pod and stops the old one only once the new one
 # is ready. For that minute the two are one Infinispan cluster (KC_CACHE=ispn, found through
 # the database), so changes, removals and sign-ins in progress hold on both. Sessions live in
-# PostgreSQL.
+# PostgreSQL. A Keycloak version change does not roll: the deploy patches in Recreate
+# (k8s/recreate.yaml) when the version moves from the last deployed one.
 apiVersion: v1
 kind: Service
 metadata:
@@ -61,6 +62,10 @@ spec:
             # Infinispan's cluster traffic between the two pods of a rolling deploy (JGroups).
             - name: jgroups
               containerPort: 7800
+            # Its failure detection (7800 + JGroups' offset 50000). Only Keycloak pods reach
+            # either: k8s/admin/keycloak-cluster.yaml.
+            - name: jgroups-fd
+              containerPort: 57800
           env:
             - name: KC_DB_URL
               value: jdbc:postgresql://postgres:5432/keycloak
