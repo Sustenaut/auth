@@ -107,11 +107,23 @@ jobs:
             exit 1
           fi
           # A Keycloak version change must not roll (k8s/recreate.yaml): compare with the commit of
-          # the last successful run of this workflow on main. No such run, or a commit this clone
-          # can't read, counts as a change: Recreate costs a minute of sign-in, a mixed cluster more.
+          # the last run of this workflow on main whose deploy step succeeded (a run with the step
+          # skipped, DEPLOY_AUTH off, deployed nothing). No such run, an API failure, or a commit
+          # this clone can't read counts as a change: Recreate costs a minute of sign-in, a mixed
+          # cluster more.
           version_at() { git show "$1:Dockerfile" 2>/dev/null | sed -n 's/^ARG KEYCLOAK_VERSION=//p'; }
-          deployed=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/auth.yml/runs?branch=main&status=success&per_page=1" \
-            --jq '.workflow_runs[0].head_sha // ""')
+          deployed=""
+          runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/auth.yml/runs?branch=main&status=success&per_page=20" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"') || runs=""
+          while read -r run sha; do
+            [ -n "$run" ] || continue
+            step=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs" \
+              --jq '[.jobs[] | select(.name == "deploy") | .steps[] | select(.name == "Deploy to the k3s server") | .conclusion][0] // ""') || step=""
+            if [ "$step" = success ]; then
+              deployed=$sha
+              break
+            fi
+          done <<< "$runs"
           was=$( [ -n "$deployed" ] && version_at "$deployed" || true )
           now=$(version_at HEAD)
           if [ -z "$now" ]; then
