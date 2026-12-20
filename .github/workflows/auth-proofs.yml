@@ -3,7 +3,8 @@
 # cache main's deploy (auth.yml) fills (the image build runs the extension's unit tests
 # whenever the extension changed), then dev/prove.py, prove_family.py and
 # prove_team.py in a headless Chrome against it, each proof in its own job with its own
-# stack. A pull request that changes only files that cannot reach the images, the realm,
+# stack; prove_cluster.py starts a second Keycloak on the same database (compose's cluster
+# profile), as a rolling deploy does for a minute. A pull request that changes only files that cannot reach the images, the realm,
 # the stack or the proofs skips all of that and still passes: the check is required, so
 # it has to report; anything not on the step's list runs the proofs. No secrets: .env,
 # the test PKI and trust list, the issuer keystore and the DNSSEC keys are throwaway,
@@ -106,6 +107,10 @@ jobs:
             realm-rerun: >-
               docker compose run --rm -e IMPORT_REMOTESTATE_ENABLED=true
               -e IMPORT_MANAGED_CLIENT=full -e IMPORT_FILES_LOCATIONS=/config/team.json realm
+          # Two Keycloaks on one database, as a rolling deploy runs them (compose's cluster profile).
+          - script: prove_cluster.py
+            proof: cluster
+            profile: cluster
     env:
       # The admin scripts' tunnel target (admin-api.sh, remove-family.sh): never the real server.
       SUSTENAUT_SERVER: no-real-server.invalid
@@ -149,6 +154,8 @@ jobs:
           context: realm
 
       - name: Start the stack
+        env:
+          COMPOSE_PROFILES: ${{ matrix.profile }}
         run: |
           docker compose up -d --no-build
           docker compose wait realm || true  # its exit code is the realm's, judged below
@@ -176,10 +183,12 @@ jobs:
 
       - name: Collect the stack's logs
         if: failure()
+        env:
+          COMPOSE_PROFILES: ${{ matrix.profile }}
         run: |
           mkdir -p dev/.pki/logs
           docker compose ps -a > dev/.pki/logs/ps.txt 2>&1 || true
-          for s in keycloak realm ns1 trustlist hooks mailpit db; do
+          for s in keycloak keycloak-2 realm ns1 trustlist hooks mailpit db; do
             docker compose logs --no-color "$s" > "dev/.pki/logs/$s.log" 2>&1 || true
           done
 
@@ -197,6 +206,8 @@ jobs:
 
       - name: Tear the stack down
         if: always()
+        env:
+          COMPOSE_PROFILES: ${{ matrix.profile }}
         run: docker compose down -v --remove-orphans
 
   # features/upgrade.feature: main's images first, on a database main's proofs fill, then this
