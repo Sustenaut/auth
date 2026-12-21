@@ -41,7 +41,7 @@
   "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": false,
   "webAuthnPolicyPasswordlessPasskeysEnabled": true,
   "smtpServer": {
-    "host": "$(env:FAMILY_SMTP_HOST:-smtp.mailbox.org)",
+    "host": "$(env:FAMILY_SMTP_HOST:-mx1.shipmail.to)",
     "port": "$(env:FAMILY_SMTP_PORT:-587)",
     "starttls": "$(env:FAMILY_SMTP_STARTTLS:-true)",
     "ssl": "false",

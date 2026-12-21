@@ -58,7 +58,7 @@ clients' redirect URIs), so run it in one checkout at a time.
 | `extension/` | Our Keycloak providers (Java, Apache-licensed APIs only): `sustenaut-wallet-page` (the login page, never a password step), `sustenaut-random-username` (imported accounts get `u-…` usernames, not the PID number), `sustenaut-member-credential` (below), `family-sign-in` (the family realm's page: an emailed link and code, passkeys in the email field) with `family-sign-in-link` (the link), `family-invite-sign-in` (the invitation signs in) and `family-passkey-offer` (once per device), `sustenaut-leave` (a person leaves a domain: "Remove my access"), `app-registration` (domains registering for sign-in, approved by a DNSSEC-validated record, and the weekly re-check; inviting, looking up and removing their people; declaring service roles) with `family-client-rules` (what Keycloak's own registration endpoints allow there), `access` (the old access page's address, now a redirect to the convergence engine's page) with `sustenaut-access` (the `access` claim), and `sustenaut-passkey-notice` (an event listener: emails the person when a passkey is added). |
 | `compose.yaml` | Local only: PostgreSQL 16, Keycloak in `start-dev`, `trustlist` (an HTTPS host serving the test trust list), `mailpit` (catches the family realm's emails), `hooks` (stands in for a domain's `notify_url`, https://hooks.example.net, dev/hooks.py), `ns1` (CoreDNS: the domains' nameserver, signing example.net, with the records the family proof writes to `dev/dns/zones/ns1/`), and `realm`, which applies `realm/` and exits. |
 | `realm/sustenaut.json` | The realm as code, applied with keycloak-config-cli (`realm/Dockerfile`; on the server the `auth-realm` job): wallet-only browser flow, the `oid4vp auth` flow and its verifier settings, the hidden import provider and its mappers, two wallet profiles (member credential, PID), the `sustenaut-member` credential type (OpenID4VCI) and the `sustenaut-wallet` client wallets redeem offers with, the member-credential required action, user profile with email optional, key providers (including the issuer keystore), account console off. `$(env:NAME)` placeholders come from the environment. |
-| `realm/family.json` | The family realm: invite only, an emailed link and code (or a passkey), 30-day remembered sessions, domain registration by DNS (allowed domains, re-check interval, alert address, DNSSEC trust anchors), the device-flow client `app-registration`, client registration policies, SMTP through mailbox.org, account console off. No app clients of its own: domains register theirs. |
+| `realm/family.json` | The family realm: invite only, an emailed link and code (or a passkey), 30-day remembered sessions, domain registration by DNS (allowed domains, re-check interval, alert address, DNSSEC trust anchors), the device-flow client `app-registration`, client registration policies, SMTP through Shipmail, account console off. No app clients of its own: domains register theirs. |
 | `invite-family.sh` | Admin fallback: invites someone to the family realm directly, in neutral words (domains invite their own people). |
 | `remove-family.sh` | Admin fallback: takes a domain's mark off someone (switching the account off if none is left), or deletes the account outright (domains remove their own people). |
 | `realm/team.json` | The team realm: the family realm's settings (invite only, passkeys or an emailed code, account console off, domain registration by DNS) for sustenaut.eu only, its own theme, mail from `noreply@sustenaut.eu`; the role `controller` and admin events; the clients `storage-cli` ([below](#a-token-for-storage-from-your-own-machine)) and `convergence-cli` ([below](#a-token-for-the-convergence-engine-from-your-own-machine)). |
@@ -204,7 +204,7 @@ Some needs it only checks, and says what a person does:
   `auth-issuer-keystore-password` (from `uv run issuer-keystore.py`: the values after
   `SUSTENAUT_ISSUER_KEYSTORE_B64=` and `SUSTENAUT_ISSUER_KEYSTORE_PASSWORD=`),
   `auth-review-client-secret` (the `review` client's, below), and `auth-smtp-login` and
-  `auth-smtp-password` (the mailbox.org login and app password the family and team realms
+  `auth-smtp-password` (the Shipmail mailbox login and app password the family and team realms
   send their emails with).
 - **The DNS record** for `auth.sustenaut.eu`, in shared-infra's hosting block.
 - **The backup drill** (`pg.database`): `./backups/pg-backup drill --wait` ("Backups",
@@ -424,8 +424,8 @@ page and words, and invites its own people, with its own client id and secret:
   `FamilySignInForm`): it extends Keycloak's username form for its passkey support
   and replaces its password step. Password-related required actions are off, and
   no app client has a direct-access (password) grant.
-- **Email:** sent with mailbox.org (`smtp.mailbox.org:587`, STARTTLS; Hetzner blocks
-  outgoing 25 and 465) from `noreply@sustenaut.eu`, an alias of the account in
+- **Email:** sent with Shipmail (`mx1.shipmail.to:587`, STARTTLS; Hetzner blocks
+  outgoing 25 and 465) from `noreply@sustenaut.eu`, an alias of the mailbox in
   `auth-smtp-login`.
 
 Why our own link and code and not Phase Two's keycloak-magic-link: that extension is
@@ -547,10 +547,10 @@ unsigned and deliberately broken domains).
 
 Going live, once (after the steps above are done for the sustenaut realm):
 
-1. mailbox.org: the alias `noreply@sustenaut.eu` on the account, and an app
-   password limited to SMTP (All settings, Security, Email app-passwords; in the
-   classic interface Settings, mailbox.org, Email App Passwords) just for Keycloak.
-2. Bitwarden, project Sustenaut: `auth-smtp-login` (that account's login address,
+1. Shipmail: the alias `noreply@sustenaut.eu` on the mailbox, and an app
+   password (Mailboxes, the mailbox, App passwords; at most one year, so it is
+   renewed yearly) just for Keycloak.
+2. Bitwarden, project Sustenaut: `auth-smtp-login` (that mailbox's address,
    not the alias) and `auth-smtp-password` (the new app password). Other projects'
    SMTP secrets are different app passwords; this repository's `./with-secrets` does not
    read them.
@@ -606,7 +606,7 @@ wallet-only and has nothing to do with it.
   Secret `opportunity-oidc`; the approval record goes in `shared-infra/infra/auth-approvals.json`, which
   `shared-infra/infra/dns.tf` publishes at `_sustenaut-auth.sustenaut.eu` (Cloudflare and deSEC). No
   client secret is made by hand or kept in Bitwarden.
-- **Email** from `noreply@sustenaut.eu` (an alias on the same mailbox.org account and app
+- **Email** from `noreply@sustenaut.eu` (an alias on the same Shipmail mailbox and app
   password as the family realm's); alerts about revoked clients to `alerts@sustenaut.eu`.
 
 Going live, once (the family realm's steps 1 to 3 done, so the SMTP secrets and the
