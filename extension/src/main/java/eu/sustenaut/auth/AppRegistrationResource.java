@@ -83,6 +83,10 @@ public class AppRegistrationResource implements RealmResourceProvider {
     @Produces(MediaType.APPLICATION_JSON)
     public Response request(String body) {
         RealmModel realm = session.getContext().getRealm();
+        Response frozen = Freeze.refusal(realm);
+        if (frozen != null) {
+            return frozen;
+        }
         List<String> domains = domains(realm);
         if (domains.isEmpty()) {
             return error(404, "not_available", "this realm has no app registration");
@@ -186,6 +190,10 @@ public class AppRegistrationResource implements RealmResourceProvider {
     @Produces(MediaType.APPLICATION_JSON)
     public Response verify(@PathParam("id") String id) {
         RealmModel realm = session.getContext().getRealm();
+        Response frozen = Freeze.refusal(realm);
+        if (frozen != null) {
+            return frozen;
+        }
         if (domains(realm).isEmpty()) {
             return error(404, "not_available", "this realm has no app registration");
         }
@@ -279,6 +287,10 @@ public class AppRegistrationResource implements RealmResourceProvider {
     public Response roles(@PathParam("domain") String domain, @jakarta.ws.rs.HeaderParam("Authorization") String authorization,
             String body) {
         RealmModel realm = session.getContext().getRealm();
+        Response frozen = Freeze.refusal(realm);
+        if (frozen != null) {
+            return frozen;
+        }
         if (!TeamAccess.enabled(realm)) {
             return error(404, "not_available", "this realm has no service roles");
         }
@@ -350,6 +362,10 @@ public class AppRegistrationResource implements RealmResourceProvider {
     public Response settings(@PathParam("domain") String domain, @jakarta.ws.rs.HeaderParam("Authorization") String authorization,
             String body) {
         RealmModel realm = session.getContext().getRealm();
+        Response frozen = Freeze.refusal(realm);
+        if (frozen != null) {
+            return frozen;
+        }
         ClientModel client = domainClient(realm, domain, authorization);
         if (client == null) {
             return error(401, "unauthorized", "the domain's client id and secret are required (HTTP Basic)");
@@ -411,6 +427,10 @@ public class AppRegistrationResource implements RealmResourceProvider {
     public Response invite(@PathParam("domain") String domain, @jakarta.ws.rs.HeaderParam("Authorization") String authorization,
             String body) {
         RealmModel realm = session.getContext().getRealm();
+        Response frozen = Freeze.refusal(realm);
+        if (frozen != null) {
+            return frozen;
+        }
         ClientModel client = domainClient(realm, domain, authorization);
         if (client == null) {
             return error(401, "unauthorized", "the domain's client id and secret are required (HTTP Basic)");
@@ -551,6 +571,10 @@ public class AppRegistrationResource implements RealmResourceProvider {
     public Response remove(@PathParam("domain") String domain, @jakarta.ws.rs.HeaderParam("Authorization") String authorization,
             String body) {
         RealmModel realm = session.getContext().getRealm();
+        Response frozen = Freeze.refusal(realm);
+        if (frozen != null) {
+            return frozen;
+        }
         ClientModel client = domainClient(realm, domain, authorization);
         if (client == null) {
             return error(401, "unauthorized", "the domain's client id and secret are required (HTTP Basic)");
@@ -589,6 +613,10 @@ public class AppRegistrationResource implements RealmResourceProvider {
     @Produces(MediaType.APPLICATION_JSON)
     public Response deregister(@PathParam("domain") String domain, @jakarta.ws.rs.HeaderParam("Authorization") String authorization) {
         RealmModel realm = session.getContext().getRealm();
+        Response frozen = Freeze.refusal(realm);
+        if (frozen != null) {
+            return frozen;
+        }
         ClientModel client = domainClient(realm, domain, authorization);
         if (client == null) {
             return error(401, "unauthorized", "the domain's client id and secret are required (HTTP Basic)");

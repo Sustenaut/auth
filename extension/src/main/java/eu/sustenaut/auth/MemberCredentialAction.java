@@ -38,7 +38,8 @@ public class MemberCredentialAction implements RequiredActionProvider, RequiredA
 
     @Override
     public void evaluateTriggers(RequiredActionContext context) {
-        if (PID_PROFILE.equals(context.getAuthenticationSession().getAuthNote(PROFILE_NOTE))) {
+        // Not offered while auth is being updated (Freeze): the next sign-in offers it.
+        if (PID_PROFILE.equals(context.getAuthenticationSession().getAuthNote(PROFILE_NOTE)) && !Freeze.frozen(context.getRealm())) {
             context.getAuthenticationSession().addRequiredAction(PROVIDER_ID);
         }
     }

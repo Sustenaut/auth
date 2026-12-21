@@ -26,6 +26,7 @@ import org.keycloak.services.clientregistration.policy.ClientRegistrationPolicyE
  * limits it was given: same client id, every URL on a host under its domain, confidential, code flow
  * with PKCE (S256), the openid/email/profile scopes, no protocol mappers (but the access claim's,
  * in a realm with service roles: TeamAccess), no service account, no other grant, no full scope. It cannot switch itself on, or touch the DNS-approval state.
+ * Nothing changes while auth is being updated (Freeze).
  */
 public class FamilyClientRules extends AbstractClientRegistrationPolicyFactory implements ClientRegistrationPolicy {
 
@@ -45,6 +46,7 @@ public class FamilyClientRules extends AbstractClientRegistrationPolicyFactory i
 
     @Override
     public void beforeUpdate(ClientRegistrationContext context, ClientModel client) throws ClientRegistrationPolicyException {
+        notFrozen(client);
         require("active".equals(client.getAttribute(STATE)), "only active DNS-approved clients can be changed here");
         check(context.getClient(), client);
     }
@@ -61,7 +63,15 @@ public class FamilyClientRules extends AbstractClientRegistrationPolicyFactory i
     public void beforeView(ClientRegistrationProvider provider, ClientModel client) {}
 
     @Override
-    public void beforeDelete(ClientRegistrationProvider provider, ClientModel client) {}
+    public void beforeDelete(ClientRegistrationProvider provider, ClientModel client) throws ClientRegistrationPolicyException {
+        notFrozen(client);
+    }
+
+    /** No client changes while auth is being updated (Freeze). */
+    static void notFrozen(ClientModel client) throws ClientRegistrationPolicyException {
+        String until = Freeze.until(client.getRealm());
+        require(until == null, Freeze.message(until));
+    }
 
     static void check(ClientRepresentation c, ClientModel current) throws ClientRegistrationPolicyException {
         require(Objects.equals(c.getClientId(), current.getClientId()), "the client id cannot change");

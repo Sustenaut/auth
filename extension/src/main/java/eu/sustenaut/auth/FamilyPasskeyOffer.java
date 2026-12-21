@@ -46,7 +46,8 @@ public class FamilyPasskeyOffer implements RequiredActionProvider, RequiredActio
     @Override
     public void evaluateTriggers(RequiredActionContext context) {
         AuthenticationSessionModel auth = context.getAuthenticationSession();
-        if (context.getUser() == null || auth.getAuthNote(NOTE_OFFERED) != null
+        if (context.getUser() == null || Freeze.frozen(context.getRealm()) // a passkey added now could be lost (Freeze)
+                || auth.getAuthNote(NOTE_OFFERED) != null
                 || auth.getAuthNote(AuthenticationManager.END_AFTER_REQUIRED_ACTIONS) != null
                 || DeviceGrantType.isOAuth2DeviceVerificationFlow(auth)
                 || auth.getClientNote(Constants.KC_ACTION) != null
