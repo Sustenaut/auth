@@ -50,6 +50,7 @@
       "plugin": "github.repo-ops",
       "paths": [
         ".github/workflows/auth-images-cleanup.yml",
+        ".github/workflows/auth.yml",
         "scripts/go-live-terraform-ci.sh"
       ],
       "mode": "required"

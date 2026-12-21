@@ -36,11 +36,14 @@ RUN curl -fsSL --proto =https --tlsv1.2 -o /dnsjava.jar "https://repo1.maven.org
  && echo "${DNSJAVA_SHA256}  /dnsjava.jar" | sha256sum -c -
 
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION} AS build
-# One instance, no cluster: caches stay local (sessions are in the database).
+# Clustered caches (Infinispan, discovery through the database: jdbc-ping, Keycloak's
+# default stack), so the two pods a rolling deploy runs for a minute act as one: a change
+# or a removal made on one is seen at once on the other, and a sign-in in progress survives
+# a hop between them (dev/prove_cluster.py). One pod alone is a cluster of one.
 ENV KC_DB=postgres \
     KC_FEATURES=oid4vc-vci,oid4vc-vci-preauth-code \
     KC_HEALTH_ENABLED=true \
-    KC_CACHE=local
+    KC_CACHE=ispn
 COPY --from=plugin /oid4vp-plugin.jar /opt/keycloak/providers/oid4vp-plugin.jar
 COPY --from=extension /src/target/sustenaut-keycloak.jar /opt/keycloak/providers/sustenaut-keycloak.jar
 COPY --from=dnsjava /dnsjava.jar /opt/keycloak/providers/dnsjava.jar
@@ -54,6 +57,9 @@ COPY --chmod=755 docker-entrypoint.sh /opt/keycloak/bin/sustenaut-entrypoint.sh
 ENV KC_DB=postgres \
     KC_FEATURES=oid4vc-vci,oid4vc-vci-preauth-code \
     KC_HEALTH_ENABLED=true \
-    KC_CACHE=local
+    KC_CACHE=ispn
+# Keycloak's own unprivileged user (uid 1000), as the base image already runs it; said
+# here so the final stage states it.
+USER 1000
 ENTRYPOINT ["/opt/keycloak/bin/sustenaut-entrypoint.sh"]
 CMD ["start", "--optimized"]
