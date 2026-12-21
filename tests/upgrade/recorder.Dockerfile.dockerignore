@@ -1,0 +1,9 @@
+# recorder.Dockerfile's context is the repository root: only what it copies goes in.
+*
+!tests/upgrade/recorder.requirements.lock
+!tests/upgrade/state.py
+!tests/upgrade/compare.py
+!tests/upgrade/recorder.py
+!dev/freeze.py
+!k8s/admin/keycloak-cluster.yaml
+!k8s/admin/keycloak-frozen.yaml

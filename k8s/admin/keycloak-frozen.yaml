@@ -1,0 +1,41 @@
+# NetworkPolicy keycloak while auth is frozen (two-slot deploy, step 2: dev/freeze.py). Never a
+# need and never applied by the walk: freeze.py puts this spec on the live policy and unfreeze
+# puts keycloak-cluster.yaml's back. HTTP (8080) is admitted only from Traefik, which serves the
+# public paths and never /admin (k8s/ingress.yaml), and from the freeze Job's own pods, which
+# need the admin API to unfreeze. That closes the admin API to every other caller in the
+# cluster: the engine's access converger, the realm job. The node port of the admin console's
+# tunnel is closed by freeze.py on Service keycloak-admin instead: traffic from the node itself
+# passes NetworkPolicies. Management (9000) and the cluster ports stay as keycloak-cluster.yaml
+# has them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak
+  namespace: auth
+spec:
+  podSelector:
+    matchLabels:
+      app: keycloak
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 9000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - podSelector:
+            matchLabels:
+              sustenaut/role: freezer
+      ports:
+        - port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              app: keycloak
+      ports:
+        - port: 7800
+        - port: 57800

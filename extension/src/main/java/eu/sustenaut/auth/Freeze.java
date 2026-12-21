@@ -21,7 +21,8 @@ import org.keycloak.models.RealmModel;
  * ({@link #refusal}), the registration endpoint's client changes (FamilyClientRules), "Remove
  * my access" (LeaveDomainAction), the hourly tick (AppRegistrationResourceFactory: expiries,
  * DNS re-checks, FamilyRemoval's deletions), and the offers after sign-in that write
- * (FamilyPasskeyOffer, MemberCredentialAction). The admin API is closed at the network.
+ * (FamilyPasskeyOffer, MemberCredentialAction). The admin API is closed outside Keycloak
+ * (dev/freeze.py): NetworkPolicy keycloak's frozen form and the admin tunnel's Service.
  */
 final class Freeze {
 
