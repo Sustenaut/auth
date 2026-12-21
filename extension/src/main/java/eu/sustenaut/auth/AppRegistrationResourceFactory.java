@@ -28,7 +28,8 @@ import org.keycloak.timer.TimerProvider;
  *       second definite miss in a row revokes the client and tells the registrant;
  *   <li>no definite answer: checked again an hour later, nothing else changes.
  * </ul>
- * One Keycloak instance (KC_CACHE=local), so the task is not cluster-coordinated.
+ * Not cluster-coordinated: for the minute a rolling deploy runs two pods, both may tick; each
+ * step reads the client's state first, so a second tick finds the work done.
  */
 public class AppRegistrationResourceFactory implements RealmResourceProviderFactory {
 
@@ -68,6 +69,11 @@ public class AppRegistrationResourceFactory implements RealmResourceProviderFact
     static void checkAll(KeycloakSession session) {
         long now = Instant.now().getEpochSecond();
         session.realms().getRealmsStream().filter(r -> !domains(r).isEmpty()).toList().forEach(realm -> {
+            if (Freeze.frozen(realm)) {
+                // Nothing expires, is deleted or re-checked while auth is being updated: the next tick does it.
+                LOG.infof("app registration: %s is frozen until %s; this tick changes nothing", realm.getName(), Freeze.until(realm));
+                return;
+            }
             session.getContext().setRealm(realm);
             removeExpired(session, realm, now);
             FamilyRemoval.daily(session, realm, now);

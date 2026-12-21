@@ -825,6 +825,7 @@ def removal(api: httpx.Client, browser) -> None:
     check("...cancel goes back to the app's leave page (kc_action_status=cancelled), never oauth2-proxy, nothing changed",
           query.get("kc_action_status") == ["cancelled"] and portal.landed is None
           and leaver.get("enabled") is True and marks(leaver) == [DOMAIN], portal.left)
+    frozen(api, page, leave_page, back)
     context.clear_cookies()
     leave_page(LEAVER)
     page.click("#family-leave-confirm")
@@ -908,6 +909,54 @@ def removal(api: httpx.Client, browser) -> None:
     for email in REMOVAL_PEOPLE:
         for old in api.get("/users", params={"email": email, "exact": "true"}).json():
             api.delete(f"/users/{old['id']}").raise_for_status()
+
+
+def frozen(api: httpx.Client, page, leave_page, back) -> None:
+    """While auth is being updated (the realm attribute sustenaut.frozen, set by the freeze), the
+    extension's own writes refuse and say until when; sign-in keeps working. Removed: they work."""
+    until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 900))
+    at = until[11:16] + " UTC"
+    set_family_attribute(api, "sustenaut.frozen", until)
+    try:
+        asked = ask(None, DOMAIN, [CALLBACK])
+        check("frozen: a registration request is refused 503 with Retry-After, saying until when",
+              asked.status_code == 503 and asked.json().get("error") == "frozen" and asked.json().get("until") == until
+              and int(asked.headers.get("Retry-After", "0")) >= 60 and at in asked.json().get("error_description", ""),
+              asked.text[:200])
+        before = client_rep(api, DOMAIN) or {}
+        settings = httpx.put(f"{REGISTER}/{DOMAIN}/settings", auth=(CLIENT["client_id"], CLIENT["client_secret"]),
+                             json=dict(TENANT, display_name="Frozen name"))
+        invited = invite("frozen.example@example.org")
+        check("frozen: the domain's settings and invitations are refused 503, nothing written",
+              settings.status_code == 503 and invited.status_code == 503
+              and (client_rep(api, DOMAIN) or {}).get("attributes") == before.get("attributes")
+              and not api.get("/users", params={"email": "frozen.example@example.org", "exact": "true"}).json(),
+              f"{settings.status_code} {invited.status_code}")
+        own = httpx.get(CLIENT["registration_client_uri"],
+                        headers={"Authorization": f"Bearer {CLIENT['registration_access_token']}"})
+        CLIENT["registration_access_token"] = own.json().get("registrationAccessToken", CLIENT["registration_access_token"])
+        changed = httpx.put(CLIENT["registration_client_uri"],
+                            headers={"Authorization": f"Bearer {CLIENT['registration_access_token']}"},
+                            json=dict(own.json(), name="Frozen name"))
+        check("frozen: the app can read its client but not change it with its registration token",
+              own.status_code == 200 and changed.status_code >= 400 and "being updated" in changed.text
+              and (client_rep(api, DOMAIN) or {}).get("name") != "Frozen name", changed.text[:200])
+        page.context.clear_cookies()
+        leave_page(LEAVER, wait_for="#family-leave-frozen")
+        said = page.inner_text("#family-leave-frozen")
+        check("frozen: sign-in still works, and Remove my access says until when, with only the way back",
+              at in said and page.locator("#family-leave-confirm").count() == 0, said)
+        page.click("#family-leave-cancel")
+        query = back()
+        leaver = account(api, LEAVER)
+        check("...back to the app (kc_action_status=cancelled), nothing changed",
+              query.get("kc_action_status") == ["cancelled"] and leaver.get("enabled") is True
+              and marks(leaver) == [DOMAIN], str(query))
+    finally:
+        set_family_attribute(api, "sustenaut.frozen", "")
+    ok, _, CLIENT["registration_access_token"] = own_put(
+        CLIENT["registration_client_uri"], CLIENT["registration_access_token"], lambda c: c)
+    check("unfrozen: the app changes its client again", ok.status_code == 200, ok.text[:200])
 
 
 GONE = "gita.example@example.org"  # invited by the registration that deregisters

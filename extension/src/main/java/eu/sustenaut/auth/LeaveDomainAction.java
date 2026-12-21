@@ -65,6 +65,10 @@ public class LeaveDomainAction implements RequiredActionProvider, RequiredAction
     @Override
     public void requiredActionChallenge(RequiredActionContext context) {
         ClientModel client = domainOf(context);
+        if (client != null && Freeze.frozen(context.getRealm())) {
+            frozen(context, client);
+            return;
+        }
         if (client == null) {
             ClientModel asked = context.getAuthenticationSession().getClient();
             LOG.infof("leave: skipped for client %s: %s", asked == null ? "-" : asked.getClientId(),
@@ -94,6 +98,11 @@ public class LeaveDomainAction implements RequiredActionProvider, RequiredAction
     public void processAction(RequiredActionContext context) {
         MultivaluedMap<String, String> form = context.getHttpRequest().getDecodedFormParameters();
         ClientModel client = domainOf(context);
+        if (client != null && form.containsKey("confirm") && Freeze.frozen(context.getRealm())) {
+            LOG.infof("leave: %s: auth is being updated; nothing removed", client.getClientId());
+            frozen(context, client);
+            return;
+        }
         if (client == null || !form.containsKey("confirm") || !invited(context, client)) {
             LOG.infof("leave: cancelled for %s", client == null ? "a client that is not a domain's" : client.getClientId());
             context.cancel();
@@ -105,6 +114,15 @@ public class LeaveDomainAction implements RequiredActionProvider, RequiredAction
         String redirect = context.getAuthenticationSession().getRedirectUri();
         String state = context.getAuthenticationSession().getClientNote(OIDCLoginProtocol.STATE_PARAM);
         context.challenge(Response.seeOther(landing(redirect, state)).build());
+    }
+
+    /** While auth is being updated (Freeze): the page says when to try again, with only the way back. */
+    private static void frozen(RequiredActionContext context, ClientModel client) {
+        context.challenge(context.form()
+                .setAttribute("leaveName", nameOf(client))
+                .setAttribute("leaveNothing", false)
+                .setAttribute("leaveFrozen", Freeze.message(Freeze.until(context.getRealm())))
+                .createForm("family-leave.ftl"));
     }
 
     /** The app's (already validated) redirect URI with its state and kc_action_status=success, no code. */
