@@ -53,9 +53,10 @@ spec:
                 secretKeyRef:
                   name: auth-secrets
                   key: access-reader-client-secret
-            # The family realm (realm/family.json): the mailbox.org account its
-            # invitations and sign-in codes are sent with (port 587, STARTTLS:
-            # Hetzner blocks outgoing 25 and 465). Its apps register their own
+            # The family realm (realm/family.json): the Shipmail mailbox its
+            # invitations and sign-in codes are sent with (mx1.shipmail.to, port
+            # 587, STARTTLS: Hetzner blocks outgoing 25 and 465); the password
+            # is an app password of that mailbox, limited to SMTP use. Its apps register their own
             # clients, approved by DNS records, so no client secret is here.
             - name: MAILBOX_SMTP_LOGIN
               valueFrom:
@@ -67,7 +68,7 @@ spec:
                 secretKeyRef:
                   name: auth-secrets
                   key: mailbox-smtp-password
-            # The service's own sender (an alias of that mailbox.org account); emails
+            # The service's own sender (an alias of that Shipmail mailbox); emails
             # for a registered domain carry its name as the sender's name.
             - name: FAMILY_MAIL_FROM
               value: noreply@sustenaut.eu
@@ -75,7 +76,7 @@ spec:
             # DNS approval record went away (or came back).
             - name: FAMILY_APP_ALERT_EMAIL
               value: alerts@sustenaut.eu
-            # The team realm (realm/team.json): the same mailbox.org account and
+            # The team realm (realm/team.json): the same Shipmail mailbox and
             # sender, alerts to the same address.
             - name: TEAM_MAIL_FROM
               value: noreply@sustenaut.eu

@@ -56,7 +56,7 @@
   "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": false,
   "webAuthnPolicyPasswordlessPasskeysEnabled": true,
   "smtpServer": {
-    "host": "$(env:TEAM_SMTP_HOST:-smtp.mailbox.org)",
+    "host": "$(env:TEAM_SMTP_HOST:-mx1.shipmail.to)",
     "port": "$(env:TEAM_SMTP_PORT:-587)",
     "starttls": "$(env:TEAM_SMTP_STARTTLS:-true)",
     "ssl": "false",
