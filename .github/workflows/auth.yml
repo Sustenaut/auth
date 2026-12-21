@@ -178,12 +178,16 @@ jobs:
         with:
           tags: ${{ env.RECORDER_IMAGE }}:${{ github.sha }}
           scope: auth-recorder
-          context: tests/upgrade
+          context: .
           file: tests/upgrade/recorder.Dockerfile
 
       - name: Check the recorder compares
         run: |
           docker run --rm "${RECORDER_IMAGE}:${GITHUB_SHA}" --help >/dev/null
+          # The admin freeze (dev/freeze.py) and the NetworkPolicy forms it reads.
+          docker run --rm --entrypoint python "${RECORDER_IMAGE}:${GITHUB_SHA}" /recorder/freeze.py --help >/dev/null
+          docker run --rm --entrypoint python "${RECORDER_IMAGE}:${GITHUB_SHA}" -c \
+            'import sys; sys.path.insert(0, "/recorder"); import freeze; freeze.policy_spec("keycloak-frozen.yaml"); freeze.policy_spec("keycloak-cluster.yaml")'
 
       - name: Push the recorder image
         env:
