@@ -29,6 +29,8 @@ keeps a removed attribute, it blanks it (the extension reads blank as not frozen
 Needs ADMIN_SECRET (the bootstrap client sustenaut-config's secret, from auth-secrets) and, for
 the Kubernetes steps, the pod's own service account. KEYCLOAK_URL defaults to the in-cluster
 Service. Prints no secret and no person's data. Exits 0 done, 1 failed, 2 usage.
+The engine (convergence-engine freezes.py) reads the last `verdict:` line, and only its first
+word: "frozen" after freeze, "unfrozen" after unfreeze; any other first word is a failure.
 """
 
 from __future__ import annotations
