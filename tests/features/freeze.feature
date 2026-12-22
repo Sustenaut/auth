@@ -31,6 +31,22 @@ Feature: The admin freeze closes auth to changes and opens it again
     And Service keycloak-admin selects the Keycloak pods
     And NetworkPolicy keycloak is in its open form
 
+  Scenario: Unfreezing waits for the opened network to reach Keycloak
+    Given auth is frozen until "2026-12-21T13:45:00Z"
+    And Keycloak can't be reached for the first 2 tries
+    When auth is unfrozen
+    Then it says "step: tunnel done", "wait: keycloak not reached (connection refused), trying again in 5 s" and "step: realms done"
+    And it waited 5 seconds 2 times
+    And no realm has sustenaut.frozen
+
+  Scenario: Unfreezing gives up when Keycloak stays out of reach
+    Given auth is frozen until "2026-12-21T13:45:00Z"
+    And Keycloak can't be reached for the first 12 tries
+    When auth is unfrozen
+    Then it says "step failed: connection refused" and "verdict: still frozen in part: run unfreeze again"
+    And it exits 1
+    And it waited 5 seconds 11 times
+
   Scenario: A Keycloak that keeps a removed attribute gets it blanked, and says so
     Given auth is frozen until "2026-12-21T13:45:00Z"
     And Keycloak keeps realm attributes left out of a write

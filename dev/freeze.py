@@ -21,7 +21,9 @@ freeze, in this order (each step printed as `step: NAME done`):
 If a step fails, the steps already done are undone, last first, and it exits 1.
 
 unfreeze undoes all three, network first (the admin API must be open to remove the attribute),
-whatever state it finds: each step is safe to run again. It removes the attribute; if Keycloak
+whatever state it finds: each step is safe to run again. The network rule takes a moment to
+reach the node's firewall, so a Keycloak that can't be reached right after it is tried again,
+every WAIT seconds up to TRIES times, before the step fails. It removes the attribute; if Keycloak
 keeps a removed attribute, it blanks it (the extension reads blank as not frozen) and says so.
 
 Needs ADMIN_SECRET (the bootstrap client sustenaut-config's secret, from auth-secrets) and, for
@@ -36,6 +38,7 @@ import json
 import os
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -55,11 +58,16 @@ CLOSED_SELECTOR = {"app": "keycloak", "sustenaut/admin-tunnel": "frozen"}
 OPEN_SELECTOR = {"app": "keycloak"}
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 HERE = Path(__file__).resolve().parent
+TRIES, WAIT = 12, 5
 POLICIES = Path(os.environ.get("FREEZE_POLICIES", HERE.parent / "k8s" / "admin"))
 
 
 class Failed(Exception):
     """A step that did not happen: what it was and what the server said (never a secret)."""
+
+
+class Unreachable(Failed):
+    """No answer at all: refused, timed out or no route (a network rule not yet in force)."""
 
 
 class Http:
@@ -85,7 +93,7 @@ class Http:
         except urllib.error.HTTPError as e:
             return e.code, e.read()[:300].decode(errors="replace")
         except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise Failed(f"{method} {path}: {e}") from None
+            raise Unreachable(f"{method} {path}: {e}") from None
 
 
 def keycloak(url: str, secret: str) -> Http:
@@ -193,14 +201,26 @@ def freeze(kc: Http, kube: Http, until: str, out=print) -> int:
     return 0
 
 
-def unfreeze(kc_open, kube: Http, out=print) -> int:
+def reached(step, out=print, sleep=time.sleep):
+    """step() once Keycloak answers: an Unreachable is tried again, up to TRIES times."""
+    for attempt in range(1, TRIES + 1):
+        try:
+            return step()
+        except Unreachable as e:
+            if attempt == TRIES:
+                raise
+            out(f"wait: keycloak not reached ({e}), trying again in {WAIT} s")
+            sleep(WAIT)
+
+
+def unfreeze(kc_open, kube: Http, out=print, sleep=time.sleep) -> int:
     """kc_open: signs in to the admin API, called once the network is open again."""
     try:
         set_network(kube, policy_spec("keycloak-cluster.yaml"))
         out("step: network done")
         set_tunnel(kube, OPEN_SELECTOR)
         out("step: tunnel done")
-        note = set_realms(kc_open(), None)
+        note = reached(lambda: set_realms(kc_open(), None), out, sleep)
         out("step: realms done" + (f" ({note})" if note else ""))
     except Failed as e:
         out(f"step failed: {e}")

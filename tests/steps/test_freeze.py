@@ -58,7 +58,7 @@ class Kube:
 
 @pytest.fixture
 def world() -> dict:
-    return {"kc": Keycloak(), "kube": Kube(), "said": [], "code": None}
+    return {"kc": Keycloak(), "kube": Kube(), "said": [], "code": None, "unreached": 0, "waits": []}
 
 
 def run(world, mode: str, until: str | None = None):
@@ -67,7 +67,25 @@ def run(world, mode: str, until: str | None = None):
     if mode == "freeze":
         world["code"] = freeze.freeze(world["kc"], world["kube"], until, out=out)
     else:
-        world["code"] = freeze.unfreeze(lambda: world["kc"], world["kube"], out=out)
+        world["code"] = freeze.unfreeze(lambda: sign_in(world), world["kube"], out=out,
+                                        sleep=world["waits"].append)
+
+
+def sign_in(world):
+    if world["unreached"]:
+        world["unreached"] -= 1
+        raise freeze.Unreachable("connection refused")
+    return world["kc"]
+
+
+@given(parsers.parse("Keycloak can't be reached for the first {tries:d} tries"))
+def unreached(world, tries):
+    world["unreached"] = tries
+
+
+@then(parsers.parse("it waited {seconds:d} seconds {times:d} times"))
+def waited(world, seconds, times):
+    assert world["waits"] == [seconds] * times, world["waits"]
 
 
 @given(parsers.parse('auth is frozen until "{until}"'))
