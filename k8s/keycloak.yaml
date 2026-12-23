@@ -37,10 +37,14 @@ spec:
       port: 8080
       nodePort: 30180
 ---
+# Slot a (two-slot deploy, step 3: keycloak-upgrade/step-3-slots-spec.md). Slot b is
+# k8s/slot-b.yaml, at 0 replicas outside a switch. Every Keycloak pod of either slot carries
+# app: keycloak (the NetworkPolicies, the freeze and the engine's checks cover both); each
+# Deployment selects its own slot, so the two never overlap.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: keycloak
+  name: keycloak-a
 spec:
   replicas: 1
   strategy:
@@ -51,10 +55,12 @@ spec:
   selector:
     matchLabels:
       app: keycloak
+      sustenaut.eu/slot: a
   template:
     metadata:
       labels:
         app: keycloak
+        sustenaut.eu/slot: a
     spec:
       containers:
         - name: keycloak

@@ -134,7 +134,7 @@ jobs:
             echo "Keycloak ${now}, as deployed (${deployed}): rolling."
           else
             echo "::notice::Keycloak ${was:-unknown} -> ${now}: Recreate, not rolling."
-            kustomize edit add patch --path recreate.yaml --kind Deployment --name keycloak
+            kustomize edit add patch --path recreate.yaml --kind Deployment --name keycloak-a
           fi
           kustomize edit add configmap auth-deploy --from-literal="FAMILY_TENANT_DOMAIN=${FAMILY_TENANT_DOMAIN}"
           kustomize edit set image "${IMAGE}=${IMAGE}:${GITHUB_SHA}" "${REALM_IMAGE}=${REALM_IMAGE}:${GITHUB_SHA}"
