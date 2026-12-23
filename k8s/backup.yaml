@@ -39,8 +39,12 @@ spec:
               command:
                 - sh
                 - -c
-                - pg_dump -h postgres -U keycloak -d keycloak -Fc -f "/dump/keycloak-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                - pg_dump -U keycloak -d keycloak -Fc -f "/dump/keycloak-$(date -u +%Y%m%dT%H%M%SZ).dump"
               env:
+                # The active slot's PostgreSQL: postgres here; auth.yml renders AUTH_ACTIVE_SLOT's
+                # (dev/active_slot.py).
+                - name: PGHOST
+                  value: postgres
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:

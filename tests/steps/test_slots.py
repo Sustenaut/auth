@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+import json
+import sys
 from pathlib import Path
 
 import yaml
-from pytest_bdd import scenarios, then, when
+from pytest_bdd import parsers, scenarios, then, when
 
 scenarios("slots.feature")
 
@@ -111,3 +113,78 @@ def same_postgres(objects):
     a["spec"]["selector"]["matchLabels"] = {"app": "postgres-b"}
     a["spec"]["template"]["metadata"]["labels"] = {"app": "postgres-b"}
     assert a == b
+
+
+# --- The active slot (dev/active_slot.py) ---------------------------------------------------------
+
+sys.path.insert(0, str(K8S.parent / "dev"))
+import active_slot  # noqa: E402
+
+LIVE = {
+    "slot a": {"app": "keycloak", SLOT: "a"},
+    "slot b": {"app": "keycloak", SLOT: "b"},
+    "app keycloak only": {"app": "keycloak"},
+}
+
+
+def _answer(live: str) -> str:
+    """kubectl-read's one-line answer to get service keycloak --ignore-not-found -o json."""
+    if live == "no Service":
+        reply = {"code": 0, "stdout": "", "stderr": ""}
+    elif live == "an unreadable one":
+        reply = {"code": 1, "stdout": "", "stderr": "connection refused"}
+    else:
+        service = {"kind": "Service", "metadata": {"name": "keycloak"}, "spec": {"selector": LIVE[live]}}
+        reply = {"code": 0, "stdout": json.dumps(service), "stderr": ""}
+    return json.dumps(reply) + "\n"
+
+
+@when(parsers.parse("the manifests are rendered for slot {slot}"), target_fixture="outcome")
+def rendered(slot, tmp_path):
+    try:
+        names = active_slot.render(slot, tmp_path)
+    except active_slot.Refused as e:
+        return {"refused": str(e)}
+    return {doc["kind"]: doc for name in names for doc in [yaml.safe_load((tmp_path / name).read_text())]}
+
+
+@when(parsers.parse("slot {declared} is checked against a live Service keycloak selecting {live}"),
+      target_fixture="outcome")
+def checked(declared, live):
+    try:
+        return {"said": active_slot.check(declared, _answer(live))}
+    except active_slot.Refused as e:
+        return {"refused": str(e)}
+
+
+@then(parsers.parse("Service keycloak selects only Keycloak pods of slot {slot}"))
+def service_slot(outcome, slot):
+    service = outcome["Service"]
+    assert service["metadata"]["name"] == "keycloak"
+    assert service["spec"]["selector"] == {"app": "keycloak", SLOT: slot}
+
+
+@then(parsers.parse("the nightly dump reads PostgreSQL {database}"))
+def dump_reads(outcome, database):
+    cron = outcome["CronJob"]
+    assert cron["metadata"]["name"] == "backup"
+    (dump,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
+    assert dump["name"] == "dump" and dump["env"] == [{"name": "PGHOST", "value": database}]
+
+
+@then(parsers.parse('the deploy goes on: "{said}"'))
+def goes_on(outcome, said):
+    assert said in outcome.get("said", ""), outcome
+
+
+@then(parsers.re(r'it is refused, naming "?(?P<named>[^"]+)"?$'))
+def refused(outcome, named):
+    assert named in outcome.get("refused", ""), outcome
+
+
+@then("the manifests' dump reads PostgreSQL through PGHOST, postgres by default")
+def dump_default(objects):
+    cron = objects[("CronJob", "backup")]
+    (dump,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
+    assert {"name": "PGHOST", "value": "postgres"} in dump["env"]
+    assert "-h" not in " ".join(dump["command"])
