@@ -43,7 +43,7 @@ class Keycloak:
 
 class Kube:
     def __init__(self):
-        self.objects = {TUNNEL: {"spec": {"selector": dict(freeze.OPEN_SELECTOR), "type": "NodePort"}},
+        self.objects = {TUNNEL: {"spec": {"selector": dict(freeze.CLOSED_SELECTOR), "type": "NodePort"}},
                         POLICY: {"metadata": {"name": "keycloak"}, "spec": form("keycloak-cluster.yaml")["spec"]}}
         self.refuse = set()
 
@@ -161,7 +161,7 @@ def tunnel_open(world):
 
 @then(parsers.parse("NetworkPolicy keycloak is in its {which} form"))
 def policy_form(world, which):
-    name = {"frozen": "keycloak-frozen.yaml", "open": "keycloak-cluster.yaml"}[which]
+    name = {"frozen": "keycloak-frozen.yaml", "everyday": "keycloak-cluster.yaml"}[which]
     assert world["kube"].objects[POLICY]["spec"] == form(name)["spec"]
 
 
@@ -182,6 +182,33 @@ def frozen_http():
          "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}}},
         {"podSelector": {"matchLabels": {"sustenaut/role": "freezer"}}},
     ]
+
+
+@then("the everyday form admits port 8080 only from Traefik in kube-system, pods of auth labelled sustenaut/role "
+      "admin or freezer, and the engine's pod in convergence")
+def everyday_http():
+    (rule,) = rules("keycloak-cluster.yaml", 8080)
+    assert rule["from"] == [
+        {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+         "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}}},
+        {"podSelector": {"matchExpressions": [{"key": "sustenaut/role", "operator": "In",
+                                                "values": ["admin", "freezer"]}]}},
+        {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "convergence"}},
+         "podSelector": {"matchLabels": {"app": "convergence-engine"}}},
+    ]
+    assert form("keycloak-cluster.yaml")["metadata"]["namespace"] == "auth"
+
+
+@when("k8s/keycloak.yaml is read")
+def read_deployed(world):
+    docs = yaml.safe_load_all((Path(freeze.__file__).resolve().parent.parent / "k8s" / "keycloak.yaml").read_text())
+    world["deployed"] = {d["metadata"]["name"]: d for d in docs if d and d["kind"] == "Service"}
+
+
+@then("its Service keycloak-admin selects no pod, by the selector freeze.py closes it with")
+def deployed_closed(world):
+    service = world["deployed"]["keycloak-admin"]
+    assert service["spec"]["selector"] == freeze.CLOSED_SELECTOR and service["spec"]["type"] == "NodePort"
 
 
 @then("both forms admit port 9000 from anywhere")

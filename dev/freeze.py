@@ -15,14 +15,16 @@ freeze, in this order (each step printed as `step: NAME done`):
   1. realms   the realm attribute sustenaut.frozen = the expected end, in every realm; the
               extension's own write paths refuse while it is there (Freeze.java)
   2. tunnel   Service keycloak-admin selects no pod, so the node port the admin console's SSH
-              tunnel uses leads nowhere (a NetworkPolicy can't stop node-sourced traffic)
+              tunnel uses leads nowhere (a NetworkPolicy can't stop node-sourced traffic); it is
+              closed by default, so this only makes sure
   3. network  NetworkPolicy keycloak takes its frozen form (k8s/admin/keycloak-frozen.yaml): 8080
-              only from Traefik and from this Job's own pods, which closes the admin API to every
-              in-cluster caller (the engine's access converger, the realm job)
+              only from Traefik and from this Job's own pods, which closes the admin API to the
+              callers its everyday form admits (the engine, its Fulfil Jobs, the realm job)
 If a step fails, the steps already done are undone, last first, and it exits 1.
 
-unfreeze undoes all three, network first (the admin API must be open to remove the attribute),
-whatever state it finds: each step is safe to run again. The network rule takes a moment to
+unfreeze undoes them, network first (the admin API must be open to remove the attribute),
+whatever state it finds: each step is safe to run again. The network goes back to its everyday
+form (k8s/admin/keycloak-cluster.yaml) and the tunnel stays closed, as it is by default. The network rule takes a moment to
 reach the node's firewall, so a Keycloak that can't be reached right after it is tried again,
 every WAIT seconds up to TRIES times, before the step fails. It removes the attribute; if Keycloak
 keeps a removed attribute, it blanks it (the extension reads blank as not frozen) and says so.
@@ -61,7 +63,9 @@ CLIENT_ID = "sustenaut-config"
 NAMESPACE = "auth"
 TUNNEL = "keycloak-admin"
 POLICY = "keycloak"
-# Service keycloak-admin's selector while frozen: matches no pod (no pod carries this label).
+# Service keycloak-admin's selector when closed, by default and while frozen: matches no pod (no
+# pod carries this label). The engine (convergence-engine freezes.py CLOSED_KEY) reads a selector
+# with this key as closed: rename it on both sides together.
 CLOSED_SELECTOR = {"app": "keycloak", "sustenaut/admin-tunnel": "frozen"}
 OPEN_SELECTOR = {"app": "keycloak"}
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -186,7 +190,7 @@ def freeze(kc: Http, kube: Http, until: str, out=print) -> int:
     frozen_spec, open_spec = policy_spec("keycloak-frozen.yaml"), policy_spec("keycloak-cluster.yaml")
     steps = [
         ("realms", lambda: set_realms(kc, until), lambda: set_realms(kc, None)),
-        ("tunnel", lambda: set_tunnel(kube, CLOSED_SELECTOR), lambda: set_tunnel(kube, OPEN_SELECTOR)),
+        ("tunnel", lambda: set_tunnel(kube, CLOSED_SELECTOR), lambda: set_tunnel(kube, CLOSED_SELECTOR)),
         ("network", lambda: set_network(kube, frozen_spec), lambda: set_network(kube, open_spec)),
     ]
     done = []
@@ -226,7 +230,7 @@ def unfreeze(kc_open, kube: Http, out=print, sleep=time.sleep) -> int:
     try:
         set_network(kube, policy_spec("keycloak-cluster.yaml"))
         out("step: network done")
-        set_tunnel(kube, OPEN_SELECTOR)
+        set_tunnel(kube, CLOSED_SELECTOR)  # closed by default: a window opens it, never an unfreeze
         out("step: tunnel done")
         note = reached(lambda: set_realms(kc_open(), None), out, sleep)
         out("step: realms done" + (f" ({note})" if note else ""))

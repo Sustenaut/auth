@@ -33,6 +33,12 @@ if ! curl -fsS -o /dev/null "$admin/realms/master"; then
     -L 8180:127.0.0.1:30180 "root@$server"
   trap 'ssh -S "/tmp/auth-admin-$$.sock" -O exit "root@$server" 2>/dev/null' EXIT
   admin=http://localhost:8180
+  # The tunnel's Service selects no pod unless an admin window is open (k8s/keycloak.yaml).
+  if ! curl -fsS -o /dev/null "$admin/realms/master"; then
+    echo "The admin tunnel is closed: open an admin window at https://convergence.sustenaut.eu/freezes," >&2
+    echo "then run this again." >&2
+    exit 1
+  fi
 fi
 
 # The secret goes on stdin and the token in a header file, never on a command line.

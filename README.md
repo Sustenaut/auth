@@ -161,6 +161,12 @@ What is public, and what is not:
   ssh -L 8180:127.0.0.1:30180 root@sustenaut    # then open http://localhost:8180/admin/
   ```
 
+  The tunnel is closed by default: its Service selects no pod until someone opens an
+  admin window at https://convergence.sustenaut.eu/freezes (at most 30 minutes; the
+  engine closes it at the end). Keycloak's admin API answers in the cluster only to
+  Traefik's public paths, the engine, the realm job and the engine's Fulfil Jobs
+  (`k8s/admin/keycloak-cluster.yaml`).
+
 Deploys: `.github/workflows/auth.yml` pushes the images to GitHub's container
 registry on each merge to main, and, once `DEPLOY_AUTH` is `on`, joins the tailnet as
 `tag:ci` and sends the rendered `k8s/` manifests over SSH; the deploy key can only run
