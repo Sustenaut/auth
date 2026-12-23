@@ -17,7 +17,8 @@ serves the other slot, the declared slot and the live one disagree, and the depl
 until they agree again. Only step 4's switch moves the live Service. Two cases pass without a
 slot on the live Service: no Service keycloak yet (a new server), and the selector from before
 slots, {app: keycloak}, when the declared slot is a, which is the Keycloak it already serves
-(slot b runs at 0 replicas).
+(slot b runs at 0 replicas). That second case is one-shot by nature: once the Service names
+slot a, the form from before slots never passes again, so it is no path for a switch.
 """
 from __future__ import annotations
 
