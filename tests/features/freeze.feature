@@ -54,6 +54,23 @@ Feature: The admin freeze closes auth to changes and opens it again
     Then it says "step: realms done (blanked in sustenaut, family, team (Keycloak kept the key))" and "verdict: unfrozen"
     And every realm has sustenaut.frozen blank, which the extension reads as not frozen
 
+  Scenario: A window opens the admin tunnel alone, and closes it again
+    Given Service keycloak-admin selects no pod
+    When a window is opened
+    Then it says "step: tunnel done" and "verdict: open"
+    And Service keycloak-admin selects the Keycloak pods
+    And no realm has sustenaut.frozen
+    And NetworkPolicy keycloak is in its open form
+    When the window is closed
+    Then it says "step: tunnel done" and "verdict: closed"
+    And Service keycloak-admin selects no pod
+
+  Scenario: A window the API server refuses says so
+    Given the API server refuses to change Service keycloak-admin
+    When a window is opened
+    Then it says "step: tunnel failed" and "verdict: not opened"
+    And it exits 1
+
   Scenario: The frozen form admits HTTP only from Traefik and the freeze's own pods
     When the two forms of NetworkPolicy keycloak are read
     Then the frozen form admits port 8080 only from Traefik in kube-system and pods labelled sustenaut/role freezer
