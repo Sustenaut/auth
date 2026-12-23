@@ -107,7 +107,7 @@ jobs:
         run: |
           # The slot that serves (dev/active_slot.py): Service keycloak and the nightly dump follow
           # release-state's AUTH_ACTIVE_SLOT. The deploy step checks the live Service agrees first.
-          for patch in $(python3 ../dev/active_slot.py render "${AUTH_ACTIVE_SLOT}" .); do
+          for patch in $(python3 ../dev/active_slot.py render "${AUTH_ACTIVE_SLOT}"); do
             kustomize edit add patch --path "${patch}"
           done
           if [[ ! "${FAMILY_TENANT_DOMAIN}" =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]]; then

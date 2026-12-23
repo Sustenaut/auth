@@ -4,8 +4,8 @@
 Release-state owns which slot serves: its variables block sets the Actions variable
 AUTH_ACTIVE_SLOT (a or b), and .github/workflows/auth.yml renders it here:
 
-  active_slot.py render SLOT DIR   writes DIR/active-slot-service.yaml and
-                                   DIR/active-slot-backup.yaml, the kustomize patches that point
+  active_slot.py render SLOT       writes active-slot-service.yaml and active-slot-backup.yaml
+                                   in the current directory (auth.yml runs it in k8s/), the kustomize patches that point
                                    Service keycloak at SLOT's Keycloak and the nightly dump at
                                    SLOT's PostgreSQL, and prints their names
   active_slot.py check SLOT        reads kubectl-read's answer to
@@ -79,7 +79,8 @@ spec:
     return {"active-slot-service.yaml": service, "active-slot-backup.yaml": backup}
 
 
-def render(slot: str, directory: Path) -> list[str]:
+def render(slot: str, directory: Path | None = None) -> list[str]:
+    directory = directory or Path.cwd()
     names = []
     for name, text in patches(slot).items():
         (directory / name).write_text(text)
@@ -120,8 +121,8 @@ def check(slot: str, answer: str) -> str:
 
 def main(argv: list[str]) -> int:
     try:
-        if len(argv) == 3 and argv[0] == "render":
-            for name in render(argv[1], Path(argv[2])):
+        if len(argv) == 2 and argv[0] == "render":
+            for name in render(argv[1]):
                 print(name)
             return 0
         if len(argv) == 2 and argv[0] == "check":
@@ -130,7 +131,7 @@ def main(argv: list[str]) -> int:
     except Refused as e:
         print(f"::error::{e}")
         return 1
-    print("usage: active_slot.py render SLOT DIR | check SLOT < kubectl-read's answer", file=sys.stderr)
+    print("usage: active_slot.py render SLOT | check SLOT < kubectl-read's answer", file=sys.stderr)
     return 2
 
 
