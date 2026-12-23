@@ -16,6 +16,8 @@
 #   variable FAMILY_TENANT_DOMAIN       the domain the family realm lets register for sign-in
 #                                       (beside sustenaut.eu); the realm job reads it from auth-deploy
 #   variable DEPLOY_AUTH                on, set by the deploy walk
+#   variable AUTH_ACTIVE_SLOT           a or b, the slot Service keycloak serves; release-state's
+#                                       variables block sets it (dev/active_slot.py)
 # Without SUSTENAUT_SERVER, or with DEPLOY_AUTH not on, the images are built and pushed, and
 # nothing is deployed.
 name: auth
@@ -100,8 +102,14 @@ jobs:
         working-directory: k8s
         env:
           FAMILY_TENANT_DOMAIN: ${{ vars.FAMILY_TENANT_DOMAIN }}
+          AUTH_ACTIVE_SLOT: ${{ vars.AUTH_ACTIVE_SLOT }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The slot that serves (dev/active_slot.py): Service keycloak and the nightly dump follow
+          # release-state's AUTH_ACTIVE_SLOT. The deploy step checks the live Service agrees first.
+          for patch in $(python3 ../dev/active_slot.py render "${AUTH_ACTIVE_SLOT}" .); do
+            kustomize edit add patch --path "${patch}"
+          done
           if [[ ! "${FAMILY_TENANT_DOMAIN}" =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]]; then
             echo "::error::Set the Actions variable FAMILY_TENANT_DOMAIN to the family realm's tenant domain (README, Deploying)."
             exit 1
@@ -155,10 +163,16 @@ jobs:
           DEPLOY_KEY: ${{ secrets.SUSTENAUT_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ vars.SUSTENAUT_KNOWN_HOSTS }}
           SERVER: ${{ vars.SUSTENAUT_SERVER }}
+          AUTH_ACTIVE_SLOT: ${{ vars.AUTH_ACTIVE_SLOT }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # A deploy never switches slots (dev/active_slot.py check): the live Service keycloak must
+          # already serve the declared slot, else nothing is applied.
+          printf '%s\n' '["get", "service", "keycloak", "--ignore-not-found", "-o", "json"]' |
+            ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "deploy@${SERVER}" auth kubectl-read |
+            python3 dev/active_slot.py check "${AUTH_ACTIVE_SLOT}"
           ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "deploy@${SERVER}" auth < "${RUNNER_TEMP}/auth.yaml"
 
   # Step 2's recorder (tests/upgrade/recorder.Dockerfile), the image that judges a Keycloak bump on
