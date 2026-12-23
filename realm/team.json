@@ -390,7 +390,7 @@
     {
       "clientId": "console",
       "name": "Sustenaut console",
-      "description": "Sign-in for console.sustenaut.eu, the one place to run the platform from. Its tokens stay in its server's session and carry every role the person holds on sustenaut.eu; the services whose requests the console passes on are named in its audiences, and each checks the token itself.",
+      "description": "Sign-in for console.sustenaut.eu. Its tokens stay with its server and carry every role the person holds on sustenaut.eu; its audiences are the services the console passes them to, and each checks the token itself.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
