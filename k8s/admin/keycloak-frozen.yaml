@@ -2,10 +2,10 @@
 # need and never applied by the walk: freeze.py puts this spec on the live policy and unfreeze
 # puts keycloak-cluster.yaml's back. HTTP (8080) is admitted only from Traefik, which serves the
 # public paths and never /admin (k8s/ingress.yaml), and from the freeze Job's own pods, which
-# need the admin API to unfreeze. That closes the admin API to every other caller in the
-# cluster: the engine's access converger, the realm job. The node port of the admin console's
-# tunnel is closed by freeze.py on Service keycloak-admin instead: traffic from the node itself
-# passes NetworkPolicies. Management (9000) and the cluster ports stay as keycloak-cluster.yaml
+# need the admin API to unfreeze. That closes the admin API to the callers the everyday form
+# admits: the engine's pod (access checks), its Fulfil Jobs and the realm job (sustenaut/role:
+# admin). The node port of the admin console's tunnel is closed at Service keycloak-admin
+# instead, as it is by default: traffic from the node itself passes NetworkPolicies. Management (9000) and the cluster ports stay as keycloak-cluster.yaml
 # has them.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

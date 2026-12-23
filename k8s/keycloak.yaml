@@ -16,8 +16,12 @@ spec:
       port: 8080
 ---
 # The admin console, reachable over the tailnet only: the node port is closed to
-# the internet by the Hetzner firewall. Keycloak's admin console needs a secure
-# browser context, so it is served as http://localhost:8180 through an SSH tunnel:
+# the internet by the Hetzner firewall. Closed by default (admin-closed-by-default-design.md):
+# the selector matches no pod (no pod carries sustenaut/admin-tunnel; dev/freeze.py
+# CLOSED_SELECTOR, whose key the engine's freezes.py CLOSED_KEY reads). An admin window on the
+# engine's /freezes page points it at Keycloak for at most 30 minutes, then closes it again; a
+# deploy closes it too. Keycloak's admin console needs a secure browser context, so in a window
+# it is served as http://localhost:8180 through an SSH tunnel:
 #   ssh -L 8180:127.0.0.1:30180 root@sustenaut   then open http://localhost:8180/admin/
 apiVersion: v1
 kind: Service
@@ -27,6 +31,7 @@ spec:
   type: NodePort
   selector:
     app: keycloak
+    sustenaut/admin-tunnel: frozen
   ports:
     - name: http
       port: 8080

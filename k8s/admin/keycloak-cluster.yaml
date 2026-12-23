@@ -1,9 +1,20 @@
-# Keycloak's cluster ports (k8s/keycloak.yaml) admit only Keycloak pods of this namespace:
-# Infinispan's data port 7800 and its failure detection port 57800 (7800 + JGroups' fd offset
-# 50000). Anything else reaching them could join the cluster and read or change cached
-# sessions and users. HTTP (8080) and the management port (9000, kubelet probes) stay open
-# as before. A standby slot in another namespace cannot join through this; it also gets its
-# own cluster name (step 3).
+# NetworkPolicy keycloak, its everyday form: auth's admin API is closed by default
+# (admin-closed-by-default-design.md). HTTP (8080) is admitted only from
+#   - Traefik, which serves the public paths and never /admin (k8s/ingress.yaml);
+#   - pods of this namespace labelled sustenaut/role: admin (the realm job, k8s/realm-job.yaml,
+#     and the engine's Fulfil Jobs a person approved, labelled by the engine because
+#     release-state's freezes.json declares auth "admin") or freezer (dev/freeze.py's Job,
+#     which needs the admin API to flag the realms before it closes the network);
+#   - the convergence engine's own pod, the standing view-only reader of auth.access checks.
+# Every other caller in the cluster is refused. The admin console's tunnel (Service
+# keycloak-admin's node port) is closed at the Service instead, since node-sourced traffic
+# passes NetworkPolicies: an admin window on the engine's /freezes page opens it for a while.
+# Keycloak's cluster ports admit only Keycloak pods of this namespace: Infinispan's data port
+# 7800 and its failure detection port 57800 (7800 + JGroups' fd offset 50000). Anything else
+# reaching them could join the cluster and read or change cached sessions and users. The
+# management port (9000, kubelet probes) stays open. A standby slot in another namespace cannot
+# join through this; it also gets its own cluster name (step 3).
+# dev/freeze.py puts keycloak-frozen.yaml's spec on while frozen and this one back after.
 # An admin object: sustenaut-deploy's Role can't write NetworkPolicies, so the deploy walk
 # applies it (pubrules.json's k8s.manifests need).
 apiVersion: networking.k8s.io/v1
@@ -18,8 +29,27 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - ports:
-        - port: 8080
         - port: 9000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - podSelector:
+            matchExpressions:
+              - key: sustenaut/role
+                operator: In
+                values: [admin, freezer]
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: convergence
+          podSelector:
+            matchLabels:
+              app: convergence-engine
+      ports:
+        - port: 8080
     - from:
         - podSelector:
             matchLabels:
