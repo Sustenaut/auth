@@ -31,3 +31,14 @@ Feature: A person's token from their own machine, for one of our services
     And "bob" leaves the set "docs-reviewers"
     And the token is refreshed
     Then its access claim is empty
+
+  Scenario: Signing in to the console gives it every permission the person holds
+    When "bob" signs in to the console
+    Then the token is for "https://convergence.sustenaut.eu" from "console"
+    And its access claim is "docs-reviewers, storage-docs-review"
+    And the console's sign-in proxy reads "docs-reviewers, storage-docs-review" from the ID token
+
+  Scenario: Signing out of the console ends the person's session, with no browser involved
+    When "bob" signs in to the console
+    And the console's sign-in proxy signs them out with their ID token
+    Then the console can refresh the token no more
