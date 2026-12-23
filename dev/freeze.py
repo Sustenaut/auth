@@ -9,6 +9,7 @@ The convergence engine runs this in a Job in namespace auth (k8s/admin/freeze.ya
 
     freeze.py freeze --until 2026-12-21T13:45:00Z
     freeze.py unfreeze
+    freeze.py window open | close
 
 freeze, in this order (each step printed as `step: NAME done`):
   1. realms   the realm attribute sustenaut.frozen = the expected end, in every realm; the
@@ -29,6 +30,11 @@ keeps a removed attribute, it blanks it (the extension reads blank as not frozen
 Needs ADMIN_SECRET (the bootstrap client sustenaut-config's secret, from auth-secrets) and, for
 the Kubernetes steps, the pod's own service account. KEYCLOAK_URL defaults to the in-cluster
 Service. Prints no secret and no person's data. Exits 0 done, 1 failed, 2 usage.
+window (auth admin closed by default, admin-closed-by-default-design.md) opens or closes only the
+admin tunnel, for a person's time-boxed admin window: `open` points Service keycloak-admin at
+the Keycloak pods, `close` at none. Realms and network are left as they are; it needs no
+ADMIN_SECRET. Its verdicts: "open" and "closed".
+
 The engine (convergence-engine freezes.py) reads the last `verdict:` line, and only its first
 word: "frozen" after freeze, "unfrozen" after unfreeze; any other first word is a failure.
 """
@@ -232,13 +238,33 @@ def unfreeze(kc_open, kube: Http, out=print, sleep=time.sleep) -> int:
     return 0
 
 
+def window(kube: Http, mode: str, out=print) -> int:
+    """The admin tunnel alone: open for a person's window, or closed again."""
+    try:
+        set_tunnel(kube, OPEN_SELECTOR if mode == "open" else CLOSED_SELECTOR)
+    except Failed as e:
+        out(f"step: tunnel failed: {e}")
+        out(f"verdict: not {'opened' if mode == 'open' else 'closed'}")
+        return 1
+    out("step: tunnel done")
+    out(f"verdict: {'open' if mode == 'open' else 'closed'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="mode", required=True)
     ask = sub.add_parser("freeze")
     ask.add_argument("--until", required=True, help="the expected end, ISO-8601 UTC (2026-12-21T13:45:00Z)")
     sub.add_parser("unfreeze")
+    sub.add_parser("window").add_argument("action", choices=("open", "close"))
     args = parser.parse_args(argv)
+    if args.mode == "window":
+        try:
+            return window(kubernetes(), args.action)
+        except Failed as e:
+            print(f"verdict: nothing done: {e}")
+            return 1
     url = os.environ.get("KEYCLOAK_URL", "http://keycloak.auth.svc.cluster.local:8080")
     secret = os.environ.get("ADMIN_SECRET", "")
     if not secret:

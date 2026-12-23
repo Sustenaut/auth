@@ -9,6 +9,11 @@ metadata:
 spec:
   backoffLimit: 2
   template:
+    metadata:
+      # Admits it to Keycloak's admin API once auth's admin access is closed by default
+      # (k8s/admin/keycloak-cluster.yaml; admin-closed-by-default-design.md).
+      labels:
+        sustenaut/role: admin
     spec:
       restartPolicy: Never
       containers:

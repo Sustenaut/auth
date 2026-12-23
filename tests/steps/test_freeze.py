@@ -195,3 +195,25 @@ def cluster_ports():
     for name in ("keycloak-frozen.yaml", "keycloak-cluster.yaml"):
         for port in (7800, 57800):
             assert [r["from"] for r in rules(name, port)] == [[{"podSelector": {"matchLabels": {"app": "keycloak"}}}]], name
+
+
+@given("Service keycloak-admin selects no pod")
+def tunnel_closed_before(world):
+    world["kube"].objects[TUNNEL]["spec"]["selector"] = dict(freeze.CLOSED_SELECTOR)
+
+
+@given("the API server refuses to change Service keycloak-admin")
+def refuse_tunnel(world):
+    world["kube"].refuse.add(TUNNEL)
+
+
+@when("a window is opened")
+def open_window(world):
+    world["said"] = []
+    world["code"] = freeze.window(world["kube"], "open", out=world["said"].append)
+
+
+@when("the window is closed")
+def close_window(world):
+    world["said"] = []
+    world["code"] = freeze.window(world["kube"], "close", out=world["said"].append)
