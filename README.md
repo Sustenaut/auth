@@ -269,7 +269,9 @@ Going live on a new server, once, before the walk:
    - variables `SUSTENAUT_SERVER` = `sustenaut` and `SUSTENAUT_KNOWN_HOSTS` (the
      `known_hosts` output), and `FAMILY_TENANT_DOMAIN` (the domain the family realm lets
      register for sign-in beside sustenaut.eu; the workflow refuses to render without it).
-     `DEPLOY_AUTH` is the walk's to set.
+     `DEPLOY_AUTH` is the walk's to set. `AUTH_ACTIVE_SLOT` (a or b, the slot Service keycloak
+     serves) is release-state's variables block's to set; a deploy refuses to apply while the live
+     Service keycloak serves the other slot (dev/active_slot.py).
    Configuration that names people stays out of the code: the family tenant's domain is that
    variable, and the team realm's first controller is the Bitwarden secret
    `access-controller` (`ACCESS_CONTROLLER`, for `import-team-access.sh`).

@@ -201,5 +201,11 @@
   "bitwarden": {
     "version": 1,
     "project": "Sustenaut"
+  },
+  "variables": {
+    "version": 2,
+    "names": [
+      "AUTH_ACTIVE_SLOT"
+    ]
   }
 }
