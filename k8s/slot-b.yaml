@@ -1,0 +1,214 @@
+# Slot b of the two-slot deploy (step 3: keycloak-upgrade/step-3-slots-spec.md): the standby,
+# at 0 replicas outside a switch. Its Keycloak is k8s/keycloak.yaml's keycloak-a with the slot
+# label b, its own database (postgres-b) and 0 replicas (tests/features/slots.feature checks
+# the two stay alike). Its PostgreSQL archives nothing while standby (archive_mode=off, no
+# wal-g sidecar, no bucket credential): it must never write into slot a's WAL prefix, and stays
+# silent to the archive checks. Step 4 seeds it at the freeze point and makes it active.
+# keycloak-a and keycloak-b reach each slot directly; Service keycloak (Traefik's, the realm
+# job's and the engine's) is the active slot.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-a
+spec:
+  selector:
+    app: keycloak
+    sustenaut.eu/slot: a
+  ports:
+  - name: http
+    port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-b
+spec:
+  selector:
+    app: keycloak
+    sustenaut.eu/slot: b
+  ports:
+  - name: http
+    port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak-b
+spec:
+  replicas: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: keycloak
+      sustenaut.eu/slot: b
+  template:
+    metadata:
+      labels:
+        app: keycloak
+        sustenaut.eu/slot: b
+    spec:
+      containers:
+      - name: keycloak
+        image: ghcr.io/sustenaut/sustenaut-auth
+        ports:
+        - name: http
+          containerPort: 8080
+        - name: management
+          containerPort: 9000
+        - name: jgroups
+          containerPort: 7800
+        - name: jgroups-fd
+          containerPort: 57800
+        env:
+        - name: KC_DB_URL
+          value: jdbc:postgresql://postgres-b:5432/keycloak
+        - name: KC_DB_USERNAME
+          value: keycloak
+        - name: KC_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: db-password
+        - name: KC_HOSTNAME
+          value: https://auth.sustenaut.eu
+        - name: KC_HOSTNAME_ADMIN
+          value: http://localhost:8180
+        - name: KC_PROXY_HEADERS
+          value: xforwarded
+        - name: KC_HTTP_ENABLED
+          value: 'true'
+        - name: KC_BOOTSTRAP_ADMIN_USERNAME
+          value: admin
+        - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: admin-password
+        - name: KC_BOOTSTRAP_ADMIN_CLIENT_ID
+          value: sustenaut-config
+        - name: KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: config-client-secret
+        - name: SUSTENAUT_ACCESS_PAGE_URL
+          value: https://convergence.sustenaut.eu/access
+        - name: SUSTENAUT_ACCESS_HASH_KEY
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: access-hash-key
+              optional: true
+        - name: SUSTENAUT_ISSUER_KEYSTORE_B64
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: issuer-keystore
+        startupProbe:
+          httpGet:
+            path: /health/started
+            port: management
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: management
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: management
+          periodSeconds: 30
+          failureThreshold: 4
+        resources:
+          requests:
+            cpu: 250m
+            memory: 1Gi
+          limits:
+            memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-b
+spec:
+  selector:
+    app: postgres-b
+  ports:
+  - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-b
+spec:
+  serviceName: postgres-b
+  replicas: 0
+  selector:
+    matchLabels:
+      app: postgres-b
+  template:
+    metadata:
+      labels:
+        app: postgres-b
+    spec:
+      serviceAccountName: postgres
+      automountServiceAccountToken: false
+      containers:
+      - name: postgres
+        image: ghcr.io/sustenaut/pg-backup
+        securityContext:
+          runAsUser: 999
+          runAsGroup: 999
+          allowPrivilegeEscalation: false
+        args:
+        - postgres
+        - -c
+        - archive_mode=off
+        env:
+        - name: POSTGRES_DB
+          value: keycloak
+        - name: POSTGRES_USER
+          value: keycloak
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: db-password
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        ports:
+        - containerPort: 5432
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - keycloak
+            - -d
+            - keycloak
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      storageClassName: local-path
+      resources:
+        requests:
+          storage: 5Gi

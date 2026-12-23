@@ -11,6 +11,7 @@ resources:
   - google-credential.yaml
   - postgres.yaml
   - keycloak.yaml
+  - slot-b.yaml
   - ingress.yaml
   - realm-job.yaml
   - backup.yaml

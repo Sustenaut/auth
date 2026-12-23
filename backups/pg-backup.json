@@ -21,8 +21,8 @@
     "bucket": "sustenaut-auth-backups"
   },
   "app": {
-    "deployment": "keycloak",
-    "selector": "app=keycloak"
+    "deployment": "keycloak-a",
+    "selector": "sustenaut.eu/slot=a"
   },
   "check": {
     "query": "select r.name || ' ' || count(u.id) from realm r left join user_entity u on u.realm_id = r.id group by r.name order by r.name",
