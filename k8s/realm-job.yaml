@@ -58,6 +58,13 @@ spec:
                 secretKeyRef:
                   name: auth-secrets
                   key: access-reader-client-secret
+            # The team realm's client for console.sustenaut.eu (realm/team.json); the console's
+            # sign-in proxy has the same secret, in its own namespace's console-secrets.
+            - name: SUSTENAUT_CONSOLE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secrets
+                  key: console-client-secret
             # The family realm (realm/family.json): the Shipmail mailbox its
             # invitations and sign-in codes are sent with (mx1.shipmail.to, port
             # 587, STARTTLS: Hetzner blocks outgoing 25 and 465); the password

@@ -388,6 +388,64 @@
       ]
     },
     {
+      "clientId": "console",
+      "name": "Sustenaut console",
+      "description": "Sign-in for console.sustenaut.eu, the one place to run the platform from. Its tokens stay in its server's session and carry every role the person holds on sustenaut.eu; the services whose requests the console passes on are named in its audiences, and each checks the token itself.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "$(env:SUSTENAUT_CONSOLE_CLIENT_SECRET)",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "https://console.sustenaut.eu/oauth2/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.lifespan": "300",
+        "post.logout.redirect.uris": "https://console.sustenaut.eu/"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "profile"
+      ],
+      "protocolMappers": [
+        {
+          "name": "convergence audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "https://convergence.sustenaut.eu",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "access",
+          "protocol": "openid-connect",
+          "protocolMapper": "sustenaut-access",
+          "consentRequired": false,
+          "config": {
+            "access.domain": "sustenaut.eu",
+            "access.all": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "access-reader",
       "name": "The access converger's view of the realm",
       "description": "Read-only: the convergence engine's check of the team realm's access (access-converge.py --status --reader). A service account with realm-management's view roles alone; it changes nothing.",
