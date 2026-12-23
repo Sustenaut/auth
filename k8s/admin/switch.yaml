@@ -1,7 +1,7 @@
 # The slot switch's Jobs (two-slot deploy, step 4: keycloak-upgrade/step-4-switch-spec.md, run by
 # the convergence engine's switches.py). Its service account may move exactly what a switch moves,
-# by name: Service keycloak's selector (which slot serves), the slots' replicas (keycloak-a/-b,
-# postgres/postgres-b) and ConfigMap slot (which slot archives). No create, no delete, no Secret,
+# by name: Service keycloak's selector (which slot serves), the slots' replicas through /scale
+# (keycloak-a/-b, postgres/postgres-b; it may only read the objects) and ConfigMap slot (which slot archives). No create, no delete, no Secret,
 # no exec: the seed Job gets the database password as one env value from auth-secrets, as the
 # nightly dump does.
 # Admin objects: sustenaut-deploy's Role can't write RBAC, so the deploy walk applies this
@@ -22,12 +22,18 @@ rules:
     resources: [services]
     resourceNames: [keycloak]
     verbs: [get, patch]
+  # Replicas only, through the scale subresource: a patch on the objects themselves could change
+  # an image or add a container that mounts auth-secrets. Images are auth.yml's, never a switch's.
   - apiGroups: [apps]
-    resources: [deployments, deployments/scale]
+    resources: [deployments, statefulsets]
+    resourceNames: [keycloak-a, keycloak-b, postgres, postgres-b]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
     resourceNames: [keycloak-a, keycloak-b]
     verbs: [get, patch]
   - apiGroups: [apps]
-    resources: [statefulsets, statefulsets/scale]
+    resources: [statefulsets/scale]
     resourceNames: [postgres, postgres-b]
     verbs: [get, patch]
   - apiGroups: [""]

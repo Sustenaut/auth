@@ -232,16 +232,21 @@ def switch_role() -> dict:
     return docs["Role"]
 
 
-@then("its Role may get and patch Service keycloak, ConfigMap slot, Deployments keycloak-a and keycloak-b and StatefulSets postgres and postgres-b, with their scale, and nothing else")
+@then("its Role may get and patch Service keycloak, ConfigMap slot and the scale of Deployments keycloak-a and keycloak-b and StatefulSets postgres and postgres-b, only get those objects themselves, and nothing else")
 def switch_rules(switch_role):
     allowed = set()
     for rule in switch_role["rules"]:
         # resourceNames on every rule: a rule without them would reach every object of its kind.
-        assert rule["resourceNames"] and set(rule["verbs"]) == {"get", "patch"}, rule
-        allowed |= {(g, r, n) for g in rule["apiGroups"] for r in rule["resources"] for n in rule["resourceNames"]}
+        assert rule["resourceNames"] and set(rule["verbs"]) <= {"get", "patch"}, rule
+        allowed |= {(g, r, n, v) for g in rule["apiGroups"] for r in rule["resources"]
+                    for n in rule["resourceNames"] for v in rule["verbs"]}
+    both = ("get", "patch")
     assert allowed == {
-        ("", "services", "keycloak"),
-        ("", "configmaps", "slot"),
-        *{("apps", r, n) for r in ("deployments", "deployments/scale") for n in ("keycloak-a", "keycloak-b")},
-        *{("apps", r, n) for r in ("statefulsets", "statefulsets/scale") for n in ("postgres", "postgres-b")},
+        *{("", "services", "keycloak", v) for v in both},
+        *{("", "configmaps", "slot", v) for v in both},
+        *{("apps", "deployments/scale", n, v) for n in ("keycloak-a", "keycloak-b") for v in both},
+        *{("apps", "statefulsets/scale", n, v) for n in ("postgres", "postgres-b") for v in both},
+        # The objects themselves only read: a patch there could change an image or a container.
+        *{("apps", r, n, "get") for r in ("deployments", "statefulsets")
+          for n in ("keycloak-a", "keycloak-b", "postgres", "postgres-b")},
     }

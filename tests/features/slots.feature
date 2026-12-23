@@ -70,4 +70,4 @@ Feature: Two slots of Keycloak, the standby at 0 replicas
 
   Scenario: The switch's account moves only what a switch moves, each by name
     When k8s/admin/switch.yaml is read
-    Then its Role may get and patch Service keycloak, ConfigMap slot, Deployments keycloak-a and keycloak-b and StatefulSets postgres and postgres-b, with their scale, and nothing else
+    Then its Role may get and patch Service keycloak, ConfigMap slot and the scale of Deployments keycloak-a and keycloak-b and StatefulSets postgres and postgres-b, only get those objects themselves, and nothing else
