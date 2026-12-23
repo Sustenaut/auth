@@ -3,7 +3,7 @@ Feature: The admin freeze closes auth to changes and opens it again
   step 2). It flags every realm (the extension's own writes refuse: Freeze.java), points the admin
   tunnel's Service at no pod, and puts the frozen form of NetworkPolicy keycloak on, in that
   order; unfreeze undoes them, the network first. Here Keycloak and the API server are stand-ins
-  holding the realms sustenaut, family and team, Service keycloak-admin closed (by default) and
+  holding the realms sustenaut, family and team, Service keycloak-admin closed (by default), Service keycloak serving slot a, and
   NetworkPolicy keycloak in its everyday form.
 
   Scenario: Freezing flags every realm, closes the tunnel, then the network
@@ -57,11 +57,24 @@ Feature: The admin freeze closes auth to changes and opens it again
   Scenario: A window opens the admin tunnel alone, and closes it again
     When a window is opened
     Then it says "step: tunnel done" and "verdict: open"
-    And Service keycloak-admin selects the Keycloak pods
+    And Service keycloak-admin selects the Keycloak pods of slot a, which Service keycloak serves
     And no realm has sustenaut.frozen
     And NetworkPolicy keycloak is in its everyday form
     When the window is closed
     Then it says "step: tunnel done" and "verdict: closed"
+    And Service keycloak-admin selects no pod
+
+  Scenario: A window opens onto the slot that serves, never both
+    Given Service keycloak serves slot b
+    When a window is opened
+    Then it says "verdict: open"
+    And Service keycloak-admin selects the Keycloak pods of slot b, which Service keycloak serves
+
+  Scenario: A window is not opened when Service keycloak names no Keycloak
+    Given Service keycloak selects {"app": "postgres"}
+    When a window is opened
+    Then it says "step: tunnel failed: Service keycloak selects" and "verdict: not opened"
+    And it exits 1
     And Service keycloak-admin selects no pod
 
   Scenario: A window the API server refuses says so

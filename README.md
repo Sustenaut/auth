@@ -271,7 +271,9 @@ Going live on a new server, once, before the walk:
      register for sign-in beside sustenaut.eu; the workflow refuses to render without it).
      `DEPLOY_AUTH` is the walk's to set. `AUTH_ACTIVE_SLOT` (a or b, the slot Service keycloak
      serves) is release-state's variables block's to set; a deploy refuses to apply while the live
-     Service keycloak serves the other slot (dev/active_slot.py).
+     Service keycloak serves the other slot (dev/active_slot.py). The same slot runs (the other
+     is at 0 replicas) and archives: ConfigMap `slot` names it, and only that slot's PostgreSQL
+     pushes WAL, each slot to its own prefix (`keycloak`, `keycloak-b`; k8s/slot.yaml).
    Configuration that names people stays out of the code: the family tenant's domain is that
    variable, and the team realm's first controller is the Bitwarden secret
    `access-controller` (`ACCESS_CONTROLLER`, for `import-team-access.sh`).

@@ -1,6 +1,8 @@
 # Keycloak's own database (accounts, wallet links, sessions, the realm). Only
 # Keycloak uses it. Its volume is on the server's data volume (k3s local-path,
-# under /mnt/data/k3s), so it survives a server rebuild. Two layers of backups go off-box:
+# under /mnt/data/k3s), so it survives a server rebuild. This is slot a's PostgreSQL; slot b's is
+# postgres-b (k8s/slot-b.yaml), set up the same way with its own WAL-G prefix, and only the slot
+# ConfigMap slot names archives (k8s/slot.yaml). Two layers of backups go off-box:
 # - every change: PostgreSQL archives each finished write-ahead log segment with WAL-G, at
 #   least once a minute while anything changes, and the wal-g container takes a base backup
 #   each night, into gs://sustenaut-auth-wal (infra/main.tf), encrypted, kept 14 days, so the
@@ -49,8 +51,11 @@ spec:
             - archive_mode=on
             - -c
             - archive_timeout=60
+            # Only the slot that serves archives (two-slot deploy, step 4): wal-push-active pushes
+            # while ConfigMap slot names this slot, and fails otherwise, so PostgreSQL keeps the WAL
+            # until a switch names it. The switch flips the ConfigMap; nothing restarts.
             - -c
-            - archive_command=/usr/local/bin/wal-g wal-push %p
+            - archive_command=/usr/local/bin/wal-push-active %p
           env:
             - name: POSTGRES_DB
               value: keycloak
@@ -63,6 +68,10 @@ spec:
                   key: db-password
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
+            - name: PGBACKUP_SLOT
+              value: a
+            - name: PGBACKUP_ACTIVE_FILE
+              value: /etc/pgbackup-slot/active
             - name: WALG_GS_PREFIX
               value: gs://sustenaut-auth-wal/keycloak
             - name: GOOGLE_APPLICATION_CREDENTIALS
@@ -101,6 +110,9 @@ spec:
             - name: wal-google-credential
               mountPath: /etc/wal-google
               readOnly: true
+            - name: slot
+              mountPath: /etc/pgbackup-slot
+              readOnly: true
         # Base backups, nightly, and a line of JSON every 5 minutes on how the archive is doing
         # (pg-backup's walg-loop). It reads the data directory, so it runs as PostgreSQL's user.
         - name: wal-g
@@ -112,6 +124,10 @@ spec:
           env:
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
+            - name: PGBACKUP_SLOT
+              value: a
+            - name: PGBACKUP_ACTIVE_FILE
+              value: /etc/pgbackup-slot/active
             - name: PGHOST
               value: 127.0.0.1
             - name: PGUSER
@@ -155,6 +171,9 @@ spec:
             - name: wal-google-credential
               mountPath: /etc/wal-google
               readOnly: true
+            - name: slot
+              mountPath: /etc/pgbackup-slot
+              readOnly: true
             - name: walg-state
               mountPath: /walg-state
       volumes:
@@ -170,6 +189,10 @@ spec:
             name: wal-google-credential
         - name: walg-state
           emptyDir: {}
+        # Which slot serves (k8s/slot.yaml), read live by both containers.
+        - name: slot
+          configMap:
+            name: slot
   volumeClaimTemplates:
     - metadata:
         name: data

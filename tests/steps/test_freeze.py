@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ sys.path.insert(0, str(ROOT / "dev"))
 import freeze  # noqa: E402
 
 TUNNEL = f"/api/v1/namespaces/auth/services/{freeze.TUNNEL}"
+SERVING = f"/api/v1/namespaces/auth/services/{freeze.SERVING}"
 POLICY = f"/apis/networking.k8s.io/v1/namespaces/auth/networkpolicies/{freeze.POLICY}"
 
 
@@ -44,6 +46,7 @@ class Keycloak:
 class Kube:
     def __init__(self):
         self.objects = {TUNNEL: {"spec": {"selector": dict(freeze.CLOSED_SELECTOR), "type": "NodePort"}},
+                        SERVING: {"spec": {"selector": {"app": "keycloak", "sustenaut.eu/slot": "a"}}},
                         POLICY: {"metadata": {"name": "keycloak"}, "spec": form("keycloak-cluster.yaml")["spec"]}}
         self.refuse = set()
 
@@ -154,9 +157,19 @@ def tunnel_closed(world):
     assert selector == freeze.CLOSED_SELECTOR and world["kube"].objects[TUNNEL]["spec"]["type"] == "NodePort"
 
 
-@then("Service keycloak-admin selects the Keycloak pods")
-def tunnel_open(world):
-    assert world["kube"].objects[TUNNEL]["spec"]["selector"] == {"app": "keycloak"}
+@given(parsers.parse("Service keycloak serves slot {slot}"))
+def serves(world, slot):
+    world["kube"].objects[SERVING]["spec"]["selector"] = {"app": "keycloak", "sustenaut.eu/slot": slot}
+
+
+@given(parsers.parse("Service keycloak selects {selector}"))
+def serves_other(world, selector):
+    world["kube"].objects[SERVING]["spec"]["selector"] = json.loads(selector)
+
+
+@then(parsers.parse("Service keycloak-admin selects the Keycloak pods of slot {slot}, which Service keycloak serves"))
+def tunnel_open(world, slot):
+    assert world["kube"].objects[TUNNEL]["spec"]["selector"] == {"app": "keycloak", "sustenaut.eu/slot": slot}
 
 
 @then(parsers.parse("NetworkPolicy keycloak is in its {which} form"))

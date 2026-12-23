@@ -34,7 +34,7 @@ the Kubernetes steps, the pod's own service account. KEYCLOAK_URL defaults to th
 Service. Prints no secret and no person's data. Exits 0 done, 1 failed, 2 usage.
 window (auth admin closed by default, admin-closed-by-default-design.md) opens or closes only the
 admin tunnel, for a person's time-boxed admin window: `open` points Service keycloak-admin at
-the Keycloak pods, `close` at none. Realms and network are left as they are; it needs no
+the slot that serves (Service keycloak's live selector), `close` at none. Realms and network are left as they are; it needs no
 ADMIN_SECRET. Its verdicts: "open" and "closed".
 
 The engine (convergence-engine freezes.py) reads the last `verdict:` line, and only its first
@@ -67,7 +67,10 @@ POLICY = "keycloak"
 # pod carries this label). The engine (convergence-engine freezes.py CLOSED_KEY) reads a selector
 # with this key as closed: rename it on both sides together.
 CLOSED_SELECTOR = {"app": "keycloak", "sustenaut/admin-tunnel": "frozen"}
-OPEN_SELECTOR = {"app": "keycloak"}
+# A window opens the tunnel onto the Keycloak that serves: Service keycloak's live selector, the
+# active slot (two-slot deploy, step 4). Never both slots, so a switch's standby is never reachable
+# through the admin console.
+SERVING = "keycloak"
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 HERE = Path(__file__).resolve().parent
 TRIES, WAIT = 12, 5
@@ -242,10 +245,21 @@ def unfreeze(kc_open, kube: Http, out=print, sleep=time.sleep) -> int:
     return 0
 
 
+def serving(kube: Http) -> dict:
+    """Service keycloak's live selector: the slot that serves."""
+    status, service = kube.send("GET", f"/api/v1/namespaces/{NAMESPACE}/services/{SERVING}")
+    if status != 200:
+        raise Failed(f"read Service {SERVING}: {status}")
+    selector = (service.get("spec") or {}).get("selector") or {}
+    if selector.get("app") != "keycloak":
+        raise Failed(f"Service {SERVING} selects {selector}, not Keycloak's pods")
+    return dict(selector)
+
+
 def window(kube: Http, mode: str, out=print) -> int:
-    """The admin tunnel alone: open for a person's window, or closed again."""
+    """The admin tunnel alone: open onto the serving slot for a person's window, or closed again."""
     try:
-        set_tunnel(kube, OPEN_SELECTOR if mode == "open" else CLOSED_SELECTOR)
+        set_tunnel(kube, serving(kube) if mode == "open" else CLOSED_SELECTOR)
     except Failed as e:
         out(f"step: tunnel failed: {e}")
         out(f"verdict: not {'opened' if mode == 'open' else 'closed'}")

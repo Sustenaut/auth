@@ -1,0 +1,12 @@
+# Which slot serves, for the slots' PostgreSQL (two-slot deploy, step 4): both StatefulSets mount
+# this, and only the one it names archives WAL and takes base backups (pg-backup's
+# wal-push-active and walg-loop). auth.yml renders `active` from release-state's
+# AUTH_ACTIVE_SLOT (dev/active_slot.py); a switch flips it live after moving Service keycloak,
+# and the release-state PR that follows makes the next deploy agree. pg-backup reads it too
+# (backups/pg-backup.json's slots.active) to restore and drill the serving slot.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: slot
+data:
+  active: a
