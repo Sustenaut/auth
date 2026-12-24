@@ -13,7 +13,8 @@ metadata:
   name: auth-upgrade
 ---
 # What upgrade-check reads in auth: the live image, the PostgreSQL image, and the WAL key
-# and credential the restore copies. Nothing it can write.
+# and credential the restore copies, for either slot, and ConfigMap slot, which names the slot
+# that serves (backups/pg-backup.json's slots). Nothing it can write.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -29,11 +30,11 @@ metadata:
 rules:
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [keycloak]
+    resourceNames: [keycloak-a, keycloak-b]
     verbs: [get]
   - apiGroups: [apps]
     resources: [statefulsets]
-    resourceNames: [postgres]
+    resourceNames: [postgres, postgres-b]
     verbs: [get]
   - apiGroups: [""]
     resources: [secrets]
@@ -41,7 +42,7 @@ rules:
     verbs: [get]
   - apiGroups: [""]
     resources: [configmaps]
-    resourceNames: [wal-google-credential]
+    resourceNames: [wal-google-credential, slot]
     verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
