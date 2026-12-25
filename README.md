@@ -749,6 +749,18 @@ it, with this token, so `pubdoc approve` can copy the decisions into the version
 sustenaut.eu role, `docs-reviewers` included, and can decide any gate. A role taken
 away is gone at the next refresh.
 
+### Sign-in for the console
+
+`console` (`realm/team.json`) is console.sustenaut.eu's own client, apart from the sites' shared one,
+because its access token will be passed on: the console's server sends a person's request to a service
+with that person's token, and the service checks it. The token's audiences are the services it may be
+passed to (today `https://convergence.sustenaut.eu` alone; another takes one more audience mapper), it
+lasts five minutes, and its `access` carries every role the person holds on sustenaut.eu's client, as
+`convergence-cli`'s does, in the ID token too, where the console's oauth2-proxy reads it. The secret is
+`auth-console-client-secret` in Bitwarden, made by this repository's deploy walk; the console's walk
+gives the same one to its proxy. Signing out of the console ends the person's session here
+(`logout?id_token_hint=`, sent by the proxy), so every other site's ends at its next refresh.
+
 ### Checking access on each request
 
 A cookie or token says what was true when it was made. So that a change reaches a site at once, a

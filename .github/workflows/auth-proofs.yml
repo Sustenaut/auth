@@ -72,6 +72,9 @@ jobs:
               # image, realm, stack or proof uses them. The admin scripts the proofs call stay at
               # the root, so they keep running the proofs.
               backups/*) ;;
+              # The advisory floors: ci's checks hold the locks against them, and a lock that
+              # moves is a file of its own here.
+              floors.json|tests/constraints.txt) ;;
               */*) run=true ;;
               *.md) ;;
               *) run=true ;;

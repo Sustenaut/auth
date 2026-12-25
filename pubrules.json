@@ -110,6 +110,15 @@
         "shape": "hex-32"
       },
       {
+        "type": "bitwarden.generated",
+        "name": "auth-console-client-secret",
+        "secret": {
+          "name": "auth-secrets",
+          "key": "console-client-secret"
+        },
+        "shape": "hex-32"
+      },
+      {
         "type": "bitwarden.secret",
         "name": "auth-smtp-login",
         "secret": {

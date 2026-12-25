@@ -51,7 +51,8 @@ def api():
 def browser():
     with sync_playwright() as pw:
         chrome = pw.chromium.launch(channel=os.environ.get("PW_CHANNEL", "chrome"),
-                                    args=["--host-resolver-rules=MAP opportunity.sustenaut.eu ~NOTFOUND"])
+                                    args=["--host-resolver-rules=MAP opportunity.sustenaut.eu ~NOTFOUND, "
+                                          "MAP console.sustenaut.eu ~NOTFOUND"])
         yield chrome
         chrome.close()
 
