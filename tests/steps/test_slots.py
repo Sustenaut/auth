@@ -82,37 +82,51 @@ def alike(objects):
     assert a == b
 
 
-@then("StatefulSet postgres-b has 0 replicas and archive_mode off")
-def standby(objects):
-    pb = objects[("StatefulSet", "postgres-b")]
-    assert pb["spec"]["replicas"] == 0
-    assert pb["spec"]["template"]["spec"]["containers"][0]["args"] == ["postgres", "-c", "archive_mode=off"]
+def _env(container: dict) -> dict:
+    return {e["name"]: e.get("value") for e in container["env"]}
 
 
-@then("StatefulSet postgres-b has one container, with no WAL-G setting and no Google credential")
-def silent(objects):
-    spec = objects[("StatefulSet", "postgres-b")]["spec"]["template"]["spec"]
-    (container,) = spec["containers"]
-    assert not any(e["name"].startswith(("WALG", "GOOGLE")) for e in container["env"])
-    assert [m["name"] for m in container["volumeMounts"]] == ["data"] and "volumes" not in spec
+@then("StatefulSets postgres and postgres-b, as slots a and b, archive through wal-push-active and read ConfigMap slot in both containers")
+def archive_gated(objects):
+    for name, slot in (("postgres", "a"), ("postgres-b", "b")):
+        spec = objects[("StatefulSet", name)]["spec"]["template"]["spec"]
+        postgres, walg = spec["containers"]
+        assert "archive_mode=on" in postgres["args"]
+        assert "archive_command=/usr/local/bin/wal-push-active %p" in postgres["args"]
+        assert not any("wal-g wal-push" in a for a in postgres["args"])
+        assert walg["command"] == ["/usr/local/bin/walg-loop"]
+        for container in (postgres, walg):
+            env = _env(container)
+            assert env["PGBACKUP_SLOT"] == slot
+            assert env["PGBACKUP_ACTIVE_FILE"] == "/etc/pgbackup-slot/active"
+            mount = next(m for m in container["volumeMounts"] if m["name"] == "slot")
+            assert mount["mountPath"] == "/etc/pgbackup-slot" and mount["readOnly"]
+        volume = next(v for v in spec["volumes"] if v["name"] == "slot")
+        # Mounted whole (no subPath), so kubelet updates it in place when a switch flips it.
+        assert volume == {"name": "slot", "configMap": {"name": "slot"}}
 
 
-@then("StatefulSet postgres-b's pod template is postgres's but for those, its labels and its name")
+@then("StatefulSet postgres-b is postgres but for its name, its labels, 0 replicas, its slot b and its WAL-G prefix keycloak-b")
 def same_postgres(objects):
     a = copy.deepcopy(objects[("StatefulSet", "postgres")])
     b = objects[("StatefulSet", "postgres-b")]
-    keep = {"POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "PGDATA"}
-    pg = a["spec"]["template"]["spec"]["containers"][0]
-    pg["args"] = ["postgres", "-c", "archive_mode=off"]
-    pg["env"] = [e for e in pg["env"] if e["name"] in keep]
-    pg["volumeMounts"] = [m for m in pg["volumeMounts"] if m["name"] == "data"]
-    a["spec"]["template"]["spec"]["containers"] = [pg]
-    a["spec"]["template"]["spec"].pop("volumes")
     a["metadata"]["name"] = a["spec"]["serviceName"] = "postgres-b"
     a["spec"]["replicas"] = 0
     a["spec"]["selector"]["matchLabels"] = {"app": "postgres-b"}
     a["spec"]["template"]["metadata"]["labels"] = {"app": "postgres-b"}
+    for container in a["spec"]["template"]["spec"]["containers"]:
+        for e in container["env"]:
+            if e["name"] == "PGBACKUP_SLOT":
+                e["value"] = "b"
+            if e["name"] == "WALG_GS_PREFIX":
+                assert e["value"] == "gs://sustenaut-auth-wal/keycloak"
+                e["value"] = "gs://sustenaut-auth-wal/keycloak-b"
     assert a == b
+
+
+@then("k8s/slot.yaml names slot a, until auth.yml renders the declared slot")
+def slot_configmap(objects):
+    assert objects[("ConfigMap", "slot")]["data"] == {"active": "a"}
 
 
 # --- The active slot (dev/active_slot.py) ---------------------------------------------------------
@@ -145,7 +159,8 @@ def rendered(slot, tmp_path):
         names = active_slot.render(slot, tmp_path)
     except active_slot.Refused as e:
         return {"refused": str(e)}
-    return {doc["kind"]: doc for name in names for doc in [yaml.safe_load((tmp_path / name).read_text())]}
+    return {(doc["kind"], doc["metadata"]["name"]): doc
+            for name in names for doc in [yaml.safe_load((tmp_path / name).read_text())]}
 
 
 @when(parsers.parse("slot {declared} is checked against a live Service keycloak selecting {live}"),
@@ -159,17 +174,36 @@ def checked(declared, live):
 
 @then(parsers.parse("Service keycloak selects only Keycloak pods of slot {slot}"))
 def service_slot(outcome, slot):
-    service = outcome["Service"]
-    assert service["metadata"]["name"] == "keycloak"
+    service = outcome[("Service", "keycloak")]
     assert service["spec"]["selector"] == {"app": "keycloak", SLOT: slot}
 
 
 @then(parsers.parse("the nightly dump reads PostgreSQL {database}"))
 def dump_reads(outcome, database):
-    cron = outcome["CronJob"]
-    assert cron["metadata"]["name"] == "backup"
+    cron = outcome[("CronJob", "backup")]
     (dump,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
     assert dump["name"] == "dump" and dump["env"] == [{"name": "PGHOST", "value": database}]
+
+
+@then(parsers.parse("ConfigMap slot names slot {slot}"))
+def rendered_slot(outcome, slot):
+    assert outcome[("ConfigMap", "slot")]["data"] == {"active": slot}
+
+
+@then(parsers.parse("slot {slot}'s Keycloak and PostgreSQL run 1 replica each, and the other slot's 0"))
+def rendered_replicas(outcome, slot):
+    standby = "b" if slot == "a" else "a"
+    database = {"a": "postgres", "b": "postgres-b"}
+    assert outcome[("Deployment", f"keycloak-{slot}")]["spec"] == {"replicas": 1}
+    assert outcome[("StatefulSet", database[slot])]["spec"] == {"replicas": 1}
+    assert outcome[("Deployment", f"keycloak-{standby}")]["spec"] == {"replicas": 0}
+    assert outcome[("StatefulSet", database[standby])]["spec"] == {"replicas": 0}
+
+
+@then("every rendered patch names an object the manifests in k8s/ hold")
+def patches_land(outcome):
+    held = read()
+    assert outcome and all(key in held for key in outcome), set(outcome) - set(held)
 
 
 @then(parsers.parse('the deploy goes on: "{said}"'))
@@ -188,3 +222,31 @@ def dump_default(objects):
     (dump,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
     assert {"name": "PGHOST", "value": "postgres"} in dump["env"]
     assert "-h" not in " ".join(dump["command"])
+
+
+@when("k8s/admin/switch.yaml is read", target_fixture="switch_role")
+def switch_role() -> dict:
+    docs = {doc["kind"]: doc for doc in yaml.safe_load_all((K8S / "admin" / "switch.yaml").read_text())}
+    assert docs["RoleBinding"]["roleRef"]["name"] == docs["Role"]["metadata"]["name"] == "switch"
+    assert docs["RoleBinding"]["subjects"] == [{"kind": "ServiceAccount", "name": "switch", "namespace": "auth"}]
+    return docs["Role"]
+
+
+@then("its Role may get and patch Service keycloak, ConfigMap slot and the scale of Deployments keycloak-a and keycloak-b and StatefulSets postgres and postgres-b, only get those objects themselves, and nothing else")
+def switch_rules(switch_role):
+    allowed = set()
+    for rule in switch_role["rules"]:
+        # resourceNames on every rule: a rule without them would reach every object of its kind.
+        assert rule["resourceNames"] and set(rule["verbs"]) <= {"get", "patch"}, rule
+        allowed |= {(g, r, n, v) for g in rule["apiGroups"] for r in rule["resources"]
+                    for n in rule["resourceNames"] for v in rule["verbs"]}
+    both = ("get", "patch")
+    assert allowed == {
+        *{("", "services", "keycloak", v) for v in both},
+        *{("", "configmaps", "slot", v) for v in both},
+        *{("apps", "deployments/scale", n, v) for n in ("keycloak-a", "keycloak-b") for v in both},
+        *{("apps", "statefulsets/scale", n, v) for n in ("postgres", "postgres-b") for v in both},
+        # The objects themselves only read: a patch there could change an image or a container.
+        *{("apps", r, n, "get") for r in ("deployments", "statefulsets")
+          for n in ("keycloak-a", "keycloak-b", "postgres", "postgres-b")},
+    }

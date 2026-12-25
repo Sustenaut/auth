@@ -4,10 +4,11 @@
 Release-state owns which slot serves: its variables block sets the Actions variable
 AUTH_ACTIVE_SLOT (a or b), and .github/workflows/auth.yml renders it here:
 
-  active_slot.py render SLOT       writes active-slot-service.yaml and active-slot-backup.yaml
-                                   in the current directory (auth.yml runs it in k8s/), the kustomize patches that point
-                                   Service keycloak at SLOT's Keycloak and the nightly dump at
-                                   SLOT's PostgreSQL, and prints their names
+  active_slot.py render SLOT       writes the kustomize patches for SLOT in the current directory
+                                   (auth.yml runs it in k8s/) and prints their names: Service
+                                   keycloak serves SLOT's Keycloak, the nightly dump reads SLOT's
+                                   PostgreSQL, ConfigMap slot names SLOT (only SLOT archives), and
+                                   SLOT runs (1 replica each) while the other slot is at 0
   active_slot.py check SLOT        reads kubectl-read's answer to
                                    ["get", "service", "keycloak", "--ignore-not-found", "-o", "json"]
                                    on stdin and fails unless the live Service already serves SLOT
@@ -47,8 +48,25 @@ def known(slot: str) -> str:
     return slot
 
 
+def other(slot: str) -> str:
+    return "b" if known(slot) == "a" else "a"
+
+
+def replicas(kind: str, name: str, count: int, slot: str) -> str:
+    return f"""\
+# Rendered by dev/active_slot.py: slot {slot} serves (AUTH_ACTIVE_SLOT), so {name} runs {count}.
+apiVersion: apps/v1
+kind: {kind}
+metadata:
+  name: {name}
+spec:
+  replicas: {count}
+"""
+
+
 def patches(slot: str) -> dict[str, str]:
     known(slot)
+    standby = other(slot)
     service = f"""\
 # Rendered by dev/active_slot.py: Service keycloak serves slot {slot} (AUTH_ACTIVE_SLOT).
 apiVersion: v1
@@ -77,7 +95,26 @@ spec:
                 - name: PGHOST
                   value: {DATABASE[slot]}
 """
-    return {"active-slot-service.yaml": service, "active-slot-backup.yaml": backup}
+    archive = f"""\
+# Rendered by dev/active_slot.py: only slot {slot}'s PostgreSQL archives (AUTH_ACTIVE_SLOT).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: slot
+data:
+  active: {slot}
+"""
+    return {
+        "active-slot-service.yaml": service,
+        "active-slot-backup.yaml": backup,
+        "active-slot-archive.yaml": archive,
+        # The standby runs nothing outside a switch, so a deploy ends a switch's fall-back window
+        # (the design's "until the next deploy").
+        "active-slot-keycloak.yaml": replicas("Deployment", f"keycloak-{slot}", 1, slot),
+        "active-slot-postgres.yaml": replicas("StatefulSet", DATABASE[slot], 1, slot),
+        "standby-slot-keycloak.yaml": replicas("Deployment", f"keycloak-{standby}", 0, slot),
+        "standby-slot-postgres.yaml": replicas("StatefulSet", DATABASE[standby], 0, slot),
+    }
 
 
 def render(slot: str, directory: Path | None = None) -> list[str]:

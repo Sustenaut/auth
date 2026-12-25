@@ -11,6 +11,7 @@ resources:
   - google-credential.yaml
   - postgres.yaml
   - keycloak.yaml
+  - slot.yaml
   - slot-b.yaml
   - ingress.yaml
   - realm-job.yaml
@@ -28,5 +29,5 @@ images:
   # Sustenaut/pg-backup's release: PostgreSQL 16.14 with WAL-G. Move it with backups/pg-backup's
   # version and infra/'s module ref.
   - name: ghcr.io/sustenaut/pg-backup
-    newTag: 0.1.0-pg16
-    digest: sha256:1cdc1121515180f8e744fc36a343b546e89b77cb28bacaaddb1f3666f4048b09
+    newTag: 0.4.3-pg16
+    digest: sha256:c96dd65f1230d47d2aa21abcea1f0e8c8fa616ce6e6222ed1e5938414aea854b

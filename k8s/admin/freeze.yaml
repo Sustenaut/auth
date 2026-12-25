@@ -1,7 +1,8 @@
 # The admin freeze's Job (two-slot deploy, step 2: dev/freeze.py, run by the convergence engine
 # from the recorder image). Its service account may read and replace two objects and nothing
 # else: NetworkPolicy keycloak (open and frozen forms) and Service keycloak-admin (the admin
-# tunnel's node port). No create, no delete, no Secret: the Job gets the bootstrap client's
+# tunnel's node port). It may read Service keycloak, which a window opens the tunnel onto (the
+# slot that serves), and not change it. No create, no delete, no Secret: the Job gets the bootstrap client's
 # secret as one env value from auth-secrets, as the engine's stripped Job spec says.
 # Admin objects: sustenaut-deploy's Role can't write RBAC, so the deploy walk applies this
 # (pubrules.json's k8s.manifests need).
@@ -25,6 +26,10 @@ rules:
     resources: [services]
     resourceNames: [keycloak-admin]
     verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [services]
+    resourceNames: [keycloak]
+    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
