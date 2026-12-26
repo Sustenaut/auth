@@ -11,3 +11,8 @@ edge-gate/node_modules/
 __pycache__/
 .stack-venv/
 .upgrade-venv/
+
+# What the suite's runs write (make functional, links, coverage).
+/coverage/
+# Python's coverage, run by hand.
+.coverage
