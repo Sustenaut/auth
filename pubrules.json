@@ -47,8 +47,8 @@
       },
       {
         "distribution": "pg-backup",
-        "wheel": "https://github.com/Sustenaut/pg-backup/releases/download/v0.4.3/pg_backup-0.4.3-py3-none-any.whl",
-        "sha256": "8ec3c46f9696165f00036dca55237a20ec36b59220afb87ff9795b6f19f39f3a"
+        "wheel": "https://github.com/Sustenaut/pg-backup/releases/download/v0.5.0/pg_backup-0.5.0-py3-none-any.whl",
+        "sha256": "d6af71c1693abc63a0ec8d4b9bb2ba1e7a6ac6f3f5e451369392486896338960"
       }
     ],
     "needs": [
