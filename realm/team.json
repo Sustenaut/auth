@@ -264,6 +264,54 @@
       }
     }
   ],
+  "clientScopes": [
+    {
+      "name": "for-convergence",
+      "description": "A token for the convergence engine",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "https://convergence.sustenaut.eu",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "for-observability",
+      "description": "A token for observability",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "https://observability.sustenaut.eu",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
   "clients": [
     {
       "clientId": "storage-cli",
@@ -390,7 +438,7 @@
     {
       "clientId": "console",
       "name": "Sustenaut console",
-      "description": "Sign-in for console.sustenaut.eu. Its tokens stay with its server and carry every role the person holds on sustenaut.eu; its audiences are the services the console passes them to, and each checks the token itself.",
+      "description": "Sign-in for console.sustenaut.eu. Its tokens stay with its server and carry every role the person holds on sustenaut.eu; each service it passes one to has an optional scope, which makes the token that service's, and checks the token itself.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -407,6 +455,7 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "access.token.lifespan": "300",
+        "standard.token.exchange.enabled": "true",
         "post.logout.redirect.uris": "https://console.sustenaut.eu/"
       },
       "defaultClientScopes": [
@@ -414,7 +463,9 @@
         "email"
       ],
       "optionalClientScopes": [
-        "profile"
+        "profile",
+        "for-convergence",
+        "for-observability"
       ],
       "protocolMappers": [
         {

@@ -22,6 +22,7 @@ class ConsoleSignIn(pt.Opportunity):
 
     client, callback = "console", "https://console.sustenaut.eu/oauth2/callback"
     secret = pt.pf.ENV["SUSTENAUT_TEST_CLIENT_SECRET"]
+    scope = "openid email profile"
 
     def _seen(self, request):
         query = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
@@ -32,7 +33,7 @@ class ConsoleSignIn(pt.Opportunity):
         self.landed, self.state, self.verifier = None, secrets.token_urlsafe(8), secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
         page.goto(f"{pt.REALM}/protocol/openid-connect/auth?" + urllib.parse.urlencode({
-            "client_id": self.client, "response_type": "code", "scope": "openid email profile",
+            "client_id": self.client, "response_type": "code", "scope": self.scope,
             "redirect_uri": self.callback, "state": self.state,
             "code_challenge": challenge, "code_challenge_method": "S256"}))
 
@@ -50,7 +51,15 @@ class ConsoleSignIn(pt.Opportunity):
     @classmethod
     def ask(cls, **form: str) -> httpx.Response:
         return httpx.post(f"{pt.REALM}/protocol/openid-connect/token",
-                          data={**form, "client_id": cls.client, "client_secret": cls.secret})
+                          data={"client_id": cls.client, "client_secret": cls.secret, **form})
+
+
+def _trade(world, scope: str, **form: str) -> httpx.Response:
+    """The console's server asking for a token of the same person for another service."""
+    return ConsoleSignIn.ask(**{
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange", "scope": scope,
+        "subject_token": world["tokens"]["access_token"],
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token", **form})
 
 
 def _claims(world) -> dict:
@@ -99,10 +108,11 @@ def access_claim_empty(world):
     assert _claims(world).get("access") == [], _claims(world).get("access")
 
 
-@when(parsers.parse('"{name}" signs in to the console'))
-def signs_in_to_console(browser, world, name):
+@when(parsers.re(r'"(?P<name>[^"]+)" signs in to the console(, asking for "(?P<scope>[^"]+)")?'))
+def signs_in_to_console(browser, world, name, scope):
     context = browser.new_context()
     site, page = ConsoleSignIn(context), context.new_page()
+    site.scope = " ".join(filter(None, [site.scope, scope]))
     site.start(page)
     pt.code_in(page, email(name))
     world["tokens"] = site.tokens(page) or {}
@@ -127,3 +137,31 @@ def id_token_roles(world, roles):
 def refresh_refused(world):
     answer = ConsoleSignIn.ask(grant_type="refresh_token", refresh_token=world["tokens"]["refresh_token"])
     assert answer.status_code == 400 and answer.json().get("error") == "invalid_grant", answer.text
+
+
+@when(parsers.parse('the console trades the token for one with "{scope}"'))
+def trades(world, scope):
+    answer = _trade(world, scope)
+    assert answer.status_code == 200, answer.text
+    world["first"], world["tokens"] = world["tokens"], answer.json()
+
+
+@then(parsers.parse('the traded token is for "{audiences}", and ends when the first does'))
+def traded_for(world, audiences):
+    claims, first = _claims(world), pt.jwt_claims(world["first"]["access_token"])
+    aud = claims.get("aud") if isinstance(claims.get("aud"), list) else [claims.get("aud")]
+    assert sorted(aud) == names(audiences) and claims.get("azp") == "console", claims
+    assert (claims["sub"], claims["email"], claims["email_verified"]) == (first["sub"], first["email"], True), claims
+    assert claims["exp"] <= first["exp"] and "refresh_token" not in world["tokens"], claims
+
+
+@then("the token can't be traded without the console's secret")
+def no_trade_without_secret(world):
+    answer = _trade(world, "for-observability", client_secret="not-it")
+    assert answer.status_code == 401 and "access_token" not in answer.json(), answer.text
+
+
+@then("the token can't be traded any more")
+def no_trade_any_more(world):
+    answer = _trade(world, "for-observability")
+    assert answer.status_code == 400 and "access_token" not in answer.json(), answer.text
