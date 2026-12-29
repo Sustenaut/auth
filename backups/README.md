@@ -11,7 +11,7 @@ Run each from `~/git/auth` after `git latest`, signed in to Sustenaut's tailnet:
 
 | When | Command |
 |---|---|
-| Monthly, and after any change to the backups or PostgreSQL (right after a merge: `drill --wait`) | `./backups/pg-backup drill` |
+| After any change to the backups or PostgreSQL (right after a merge: `drill --wait`), and monthly unless Sustenaut/release-state's `drills.json` has the convergence engine do it | `./backups/pg-backup drill` |
 | To look at, or get back, the database as it was at a moment | `./backups/pg-backup restore --to "2026-11-05 14:32:00+00"` (or `--to latest`) |
 | To put that restore back as the live database, after you've looked at it | `./backups/pg-backup promote auth-restore-<the namespace>` |
 | To delete a scratch restore | `./backups/pg-backup clean auth-restore-<the namespace>` |
