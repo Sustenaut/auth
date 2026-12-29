@@ -38,6 +38,25 @@ Feature: A person's token from their own machine, for one of our services
     And its access claim is "docs-reviewers, storage-docs-review"
     And the console's sign-in proxy reads "docs-reviewers, storage-docs-review" from the ID token
 
+  Scenario: The console asks for the engine's token by its scope
+    When "bob" signs in to the console, asking for "for-convergence"
+    Then the token is for "https://convergence.sustenaut.eu" from "console"
+
+  Scenario: The console trades a person's token for one that observability takes
+    When "bob" signs in to the console, asking for "for-convergence"
+    And the console trades the token for one with "for-observability"
+    Then the traded token is for "https://convergence.sustenaut.eu, https://observability.sustenaut.eu", and ends when the first does
+    And its access claim is "docs-reviewers, storage-docs-review"
+
+  Scenario: Nobody trades the console's token without its secret
+    When "bob" signs in to the console
+    Then the token can't be traded without the console's secret
+
+  Scenario: A token of someone who signed out can't be traded
+    When "bob" signs in to the console
+    And the console's sign-in proxy signs them out with their ID token
+    Then the token can't be traded any more
+
   Scenario: Signing out of the console ends the person's session, with no browser involved
     When "bob" signs in to the console
     And the console's sign-in proxy signs them out with their ID token
