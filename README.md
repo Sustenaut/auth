@@ -196,7 +196,7 @@ Every run can run again: what is ready is left alone. In order:
 | `gcp.workload-identity` `backup` | that the nightly dump's ServiceAccount may act as `sustenaut-auth-backup` (`infra/`'s account) through the `services` Workload Identity pool, so the upload needs no key (`k8s/google-credential.yaml`); the grant is Terraform's (shared-infra's `infra/services-identity.tf`) and only proposed |
 | the Secret `auth-secrets` | made from the eight values below and the access-hash key; Keycloak restarted |
 | `pg.database` | the WAL archive's two keys in Bitwarden and the Secret `auth-wal`, as `./backups/pg-backup setup-secrets` makes them; then PostgreSQL, the archive and the last base backup checked |
-| `k8s.manifests` `k8s/admin/upgrade-check.yaml` | what pg-backup's `upgrade-check` keeps between runs: the namespace `auth-upgrade` and its network policies, its `postgres` ServiceAccount (the WAL bucket's reader, by Workload Identity), and the ServiceAccount `upgrade-check` in `auth` with its two Roles. The deploy identity may make none of these, so an admin's walk applies it |
+| `k8s.manifests` `k8s/admin/upgrade-check.yaml` | what pg-backup's `upgrade-check` and `drill` jobs keep between runs: the namespace `auth-upgrade` and its network policies, its `postgres` ServiceAccount (the WAL bucket's reader, by Workload Identity), and the ServiceAccount `upgrade-check` in `auth` with its two Roles. The deploy identity may make none of these, so an admin's walk applies it |
 | `DEPLOY_AUTH` and the rollout | the gate on, once everything before it is ready, and `auth.yml` run and waited for |
 | `service.health` | `https://auth.sustenaut.eu/realms/team/.well-known/openid-configuration` answers 200, and the CronJob `backup` (the nightly dump) succeeded in the last 24 hours; when it has not, a Job is run from it |
 
@@ -215,7 +215,8 @@ Some needs it only checks, and says what a person does:
   send their emails with).
 - **The DNS record** for `auth.sustenaut.eu`, in shared-infra's hosting block.
 - **The backup drill** (`pg.database`): `./backups/pg-backup drill --wait` ("Backups",
-  below), until pg-backup records the drill where the walk can read it.
+  below). The walk can't read when one last passed: the console says it, under Health, for the
+  drills the convergence engine runs.
 
 `./pubdeploy walk` without `--fulfil` (or `pubdeploy check`) changes nothing, and
 `./pubdeploy walk --offline` checks only the files. `.github/workflows/deploy-check.yml`
@@ -310,6 +311,12 @@ Two layers, both off the server and in Finland:
 
 **Setting up, restoring and the drill:** the scripts in [`backups/`](backups/README.md), and
 its README for when to run which and what their results mean.
+
+**The drill by itself:** the convergence engine restores the newest backup into `auth-upgrade` (the
+`drill` block in `backups/pg-backup.json`), checks it and empties the namespace, as often as
+Sustenaut/release-state's `drills.json` says, or when a person asks for it on auth's page under
+Health in the console. Without an entry there, nothing does. It runs as `upgrade-check`, and one of
+the two runs at a time.
 
 **Trying a Keycloak upgrade on last night's data:** `./backups/pg-backup upgrade-check --candidate IMAGE`
 restores the latest backup into `auth-upgrade`, starts the live image on it, then the candidate on the
