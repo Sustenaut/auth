@@ -763,10 +763,10 @@ scope (standard token exchange, which this client alone may use, with its secret
     subject_token=…  subject_token_type=urn:ietf:params:oauth:token-type:access_token
     scope=for-observability
 
-The traded token ends when the first one does. Until the console asks for `for-convergence`, the
-client also carries the engine's audience itself, and so does every token it trades; no service may
-be sent a traded one before that is gone. A sign-in keeps the scopes it began with: one from before
-the console asked for the engine's must be made again.
+The traded token ends when the first one does, and names that one service alone. A sign-in that asks
+for no service's scope gives a token no service takes, and it keeps the scopes it began with, so a new
+one needs a new sign-in. Once the person has signed out, a trade is answered with 400 `invalid_request`,
+"Invalid token": the console takes that as "sign in again".
 
 A token lasts five minutes, and its `access` carries every role the person holds on sustenaut.eu's
 client, as `convergence-cli`'s does, in the ID token too, where the console's oauth2-proxy reads it.
