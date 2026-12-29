@@ -98,6 +98,11 @@ def token_for(world, audience, client):
     assert claims["exp"] - claims["iat"] == 300, claims
 
 
+@then("the token is for no service")
+def token_for_nothing(world):
+    assert "aud" not in _claims(world), _claims(world)
+
+
 @then(parsers.parse('its access claim is "{roles}"'))
 def access_claim(world, roles):
     assert _claims(world).get("access") == names(roles), _claims(world).get("access")
@@ -146,11 +151,11 @@ def trades(world, scope):
     world["first"], world["tokens"] = world["tokens"], answer.json()
 
 
-@then(parsers.parse('the traded token is for "{audiences}", and ends when the first does'))
-def traded_for(world, audiences):
+@then(parsers.parse('the traded token is for "{audience}" alone, and ends when the first does'))
+def traded_for(world, audience):
     claims, first = _claims(world), pt.jwt_claims(world["first"]["access_token"])
     aud = claims.get("aud") if isinstance(claims.get("aud"), list) else [claims.get("aud")]
-    assert sorted(aud) == names(audiences) and claims.get("azp") == "console", claims
+    assert aud == [audience] and claims.get("azp") == "console", claims
     assert (claims["sub"], claims["email"], claims["email_verified"]) == (first["sub"], first["email"], True), claims
     assert claims["exp"] <= first["exp"] and "refresh_token" not in world["tokens"], claims
 
@@ -163,5 +168,7 @@ def no_trade_without_secret(world):
 
 @then("the token can't be traded any more")
 def no_trade_any_more(world):
+    # The console reads this very answer as "sign in again"; any other refusal is a fault of its own.
     answer = _trade(world, "for-observability")
-    assert answer.status_code == 400 and "access_token" not in answer.json(), answer.text
+    assert answer.status_code == 400, answer.text
+    assert answer.json() == {"error": "invalid_request", "error_description": "Invalid token"}, answer.text

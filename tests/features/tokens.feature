@@ -33,19 +33,19 @@ Feature: A person's token from their own machine, for one of our services
     Then its access claim is empty
 
   Scenario: Signing in to the console gives it every permission the person holds
-    When "bob" signs in to the console
+    When "bob" signs in to the console, asking for "for-convergence"
     Then the token is for "https://convergence.sustenaut.eu" from "console"
     And its access claim is "docs-reviewers, storage-docs-review"
     And the console's sign-in proxy reads "docs-reviewers, storage-docs-review" from the ID token
 
-  Scenario: The console asks for the engine's token by its scope
-    When "bob" signs in to the console, asking for "for-convergence"
-    Then the token is for "https://convergence.sustenaut.eu" from "console"
+  Scenario: A sign-in to the console that names no service gives a token no service takes
+    When "bob" signs in to the console
+    Then the token is for no service
 
   Scenario: The console trades a person's token for one that observability takes
     When "bob" signs in to the console, asking for "for-convergence"
     And the console trades the token for one with "for-observability"
-    Then the traded token is for "https://convergence.sustenaut.eu, https://observability.sustenaut.eu", and ends when the first does
+    Then the traded token is for "https://observability.sustenaut.eu" alone, and ends when the first does
     And its access claim is "docs-reviewers, storage-docs-review"
 
   Scenario: Nobody trades the console's token without its secret
