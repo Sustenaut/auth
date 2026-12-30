@@ -6,8 +6,8 @@ AUTH_ACTIVE_SLOT (a or b), and .github/workflows/auth.yml renders it here:
 
   active_slot.py render SLOT       writes the kustomize patches for SLOT in the current directory
                                    (auth.yml runs it in k8s/) and prints their names: Service
-                                   keycloak serves SLOT's Keycloak, the nightly dump reads SLOT's
-                                   PostgreSQL, ConfigMap slot names SLOT (only SLOT archives), and
+                                   keycloak serves SLOT's Keycloak, ConfigMap slot names SLOT (only
+                                   SLOT archives, and the nightly dump reads it), and
                                    SLOT runs (1 replica each) while the other slot is at 0
   active_slot.py check SLOT        reads kubectl-read's answer to
                                    ["get", "service", "keycloak", "--ignore-not-found", "-o", "json"]
@@ -78,23 +78,6 @@ spec:
     app: keycloak
     {SLOT_KEY}: {slot}
 """
-    backup = f"""\
-# Rendered by dev/active_slot.py: the nightly dump reads slot {slot}'s PostgreSQL (AUTH_ACTIVE_SLOT).
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: backup
-spec:
-  jobTemplate:
-    spec:
-      template:
-        spec:
-          initContainers:
-            - name: dump
-              env:
-                - name: PGHOST
-                  value: {DATABASE[slot]}
-"""
     archive = f"""\
 # Rendered by dev/active_slot.py: only slot {slot}'s PostgreSQL archives (AUTH_ACTIVE_SLOT).
 apiVersion: v1
@@ -106,7 +89,6 @@ data:
 """
     return {
         "active-slot-service.yaml": service,
-        "active-slot-backup.yaml": backup,
         "active-slot-archive.yaml": archive,
         # The standby runs nothing outside a switch, so a deploy ends a switch's fall-back window
         # (the design's "until the next deploy").

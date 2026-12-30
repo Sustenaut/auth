@@ -5,5 +5,6 @@
 !tests/upgrade/compare.py
 !tests/upgrade/recorder.py
 !dev/freeze.py
+!dev/switch.py
 !k8s/admin/keycloak-cluster.yaml
 !k8s/admin/keycloak-frozen.yaml

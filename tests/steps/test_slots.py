@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -178,13 +179,6 @@ def service_slot(outcome, slot):
     assert service["spec"]["selector"] == {"app": "keycloak", SLOT: slot}
 
 
-@then(parsers.parse("the nightly dump reads PostgreSQL {database}"))
-def dump_reads(outcome, database):
-    cron = outcome[("CronJob", "backup")]
-    (dump,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
-    assert dump["name"] == "dump" and dump["env"] == [{"name": "PGHOST", "value": database}]
-
-
 @then(parsers.parse("ConfigMap slot names slot {slot}"))
 def rendered_slot(outcome, slot):
     assert outcome[("ConfigMap", "slot")]["data"] == {"active": slot}
@@ -216,12 +210,38 @@ def refused(outcome, named):
     assert named in outcome.get("refused", ""), outcome
 
 
-@then("the manifests' dump reads PostgreSQL through PGHOST, postgres by default")
-def dump_default(objects):
+def _dump(objects) -> dict:
     cron = objects[("CronJob", "backup")]
     (dump,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
-    assert {"name": "PGHOST", "value": "postgres"} in dump["env"]
-    assert "-h" not in " ".join(dump["command"])
+    return dump
+
+
+@then("the nightly dump picks its PostgreSQL from ConfigMap slot when it runs")
+def dump_by_configmap(objects):
+    dump = _dump(objects)
+    assert "PGHOST" not in {e["name"] for e in dump["env"]}
+    (mount,) = [m for m in dump["volumeMounts"] if m["mountPath"] == "/etc/pgbackup-slot"]
+    volumes = objects[("CronJob", "backup")]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["volumes"]
+    assert {"name": mount["name"], "configMap": {"name": "slot"}} in volumes and mount["readOnly"]
+
+
+@when(parsers.parse("the nightly dump runs while ConfigMap slot names {active}"), target_fixture="dumped")
+def dump_runs(tmp_path, active):
+    script = _dump(read())["command"][2].replace("/etc/pgbackup-slot/active", str(tmp_path / "active"))
+    (tmp_path / "active").write_text(active + "\n")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "pg_dump").write_text(f'#!/bin/sh\necho "$PGHOST" > {tmp_path}/host\n')
+    (bin_ / "pg_dump").chmod(0o755)
+    ran = subprocess.run(["sh", "-c", script], env={"PATH": f"{bin_}:/usr/bin:/bin"}, capture_output=True, text=True)
+    host = tmp_path / "host"
+    return {"code": ran.returncode, "host": host.read_text().strip() if host.exists() else "(none)"}
+
+
+@then(parsers.parse("it dumps PostgreSQL {database}"))
+def dumps(dumped, database):
+    assert dumped["host"] == database, dumped
+    assert (dumped["code"] == 0) == (database != "(none)"), dumped
 
 
 @when("k8s/admin/switch.yaml is read", target_fixture="switch_role")
