@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["httpx>=0.28", "cryptography>=44"]
+# dependencies = ["httpx>=0.28", "cryptography>=44", "pyyaml>=6"]
 # ///
 """The slot switch's own steps (two-slot deploy, step 4: keycloak-upgrade/step-4-switch-spec.md and
 step-4-4-build-plan.md). The convergence engine (switches.py) runs each in a Job in namespace auth,
@@ -91,6 +91,14 @@ def _object(kind: str, name: str) -> str:
 def scale(kube: Http, what: str, at: str, replicas: int, wait: float, out=print,
           sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> int:
     kind, name = OBJECTS[at][what]
+    if replicas == 0:  # a mixed-up slot would end sign-in for everyone
+        status, service = kube.send("GET", f"/api/v1/namespaces/{NAMESPACE}/services/{SERVICE}")
+        if status != 200:
+            raise Failed(f"read Service {SERVICE}: {status}")
+        serving = (((service or {}).get("spec") or {}).get("selector") or {}).get(SLOT_KEY)
+        if serving == at:
+            out(f"verdict: not scaled: slot {at} serves (Service {SERVICE}), so {name} stays up")
+            return 1
     status, said = kube.send("PATCH", _object(kind, name) + "/scale", {"spec": {"replicas": replicas}},
                              content_type="application/merge-patch+json")
     if status != 200:
@@ -287,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     j.add_argument("--serving", type=slot, required=True)
     j.add_argument("--candidate", type=slot, required=True)
     j.add_argument("--version", help="the Keycloak version the candidate must run")
+    j.add_argument("--serving-url", help="the serving slot's Keycloak, if not its Service (auth-proofs' local stack)")
+    j.add_argument("--candidate-url", help="the candidate's Keycloak, if not its Service")
     j.add_argument("--seeded-at", help="when the seed began, ISO-8601 UTC: accounts made since are counted, not compared")
     sub.add_parser("serve").add_argument("slot", type=slot)
     sub.add_parser("archive").add_argument("slot", type=slot)
@@ -309,8 +319,8 @@ def main(argv: list[str] | None = None) -> int:
                 except ValueError:
                     print("--seeded-at must be an ISO-8601 UTC time ending in Z", file=sys.stderr)
                     return 2
-            return judge(Reader(url_of(args.serving), secret), Reader(url_of(args.candidate), secret), args.version,
-                         seeded_ms)
+            return judge(Reader(args.serving_url or url_of(args.serving), secret),
+                         Reader(args.candidate_url or url_of(args.candidate), secret), args.version, seeded_ms)
         kube = kubernetes()
         if args.mode == "scale":
             return scale(kube, args.what, args.slot, args.replicas, args.wait)

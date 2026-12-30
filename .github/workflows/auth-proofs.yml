@@ -175,6 +175,16 @@ jobs:
           REALM_RERUN: ${{ matrix.realm-rerun }}
         run: uv run "dev/${{ matrix.script }}"
 
+      # The slot switch's judge (dev/switch.py) reads two real Keycloaks, as a switch does, so the
+      # first switch isn't its first run: here both answer from one database, so nothing differs.
+      - name: The switch's judge reads both Keycloaks
+        if: matrix.proof == 'cluster'
+        run: |
+          ADMIN_SECRET=$(sed -n 's/^KC_ADMIN_PASSWORD=//p' .env) uv run --locked --no-build dev/switch.py judge \
+            --serving a --candidate b --serving-url http://localhost:8080 --candidate-url http://localhost:8081 \
+            | tee "$RUNNER_TEMP/judge.txt"
+          grep -qx 'verdict: passed' "$RUNNER_TEMP/judge.txt"
+
       # The features that run on the local stack (tests/stack/: tokens.feature,
       # access-reader.feature), on the team proof's stack.
       - name: Stack features

@@ -271,6 +271,11 @@ def asked(world, n):
     assert world["kube"].scaled == [("statefulsets", "postgres-b", n)]
 
 
+@then("nothing was scaled")
+def nothing_scaled(world):
+    assert world["kube"].scaled == []
+
+
 @then(parsers.parse("it waited {seconds:d} seconds {times:d} times"))
 def waited(world, seconds, times):
     assert world["waits"] == [seconds] * times, world["waits"]

@@ -22,6 +22,12 @@ Feature: The slot switch's own steps move one slot's objects and judge the candi
     When the switch scales keycloak of slot b to 0
     Then it says "verdict: scaled keycloak-b to 0"
 
+  Scenario: The slot that serves is never scaled down
+    When the switch scales postgres of slot a to 0
+    Then it says "verdict: not scaled: slot a serves (Service keycloak), so postgres stays up"
+    And it exits 1
+    And nothing was scaled
+
   Scenario: Serving moves Service keycloak's selector and reads it back
     When the switch serves slot b
     Then it says "step: Service keycloak selects slot b" and "verdict: serving b"
