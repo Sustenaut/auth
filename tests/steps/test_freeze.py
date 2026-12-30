@@ -230,11 +230,26 @@ def management():
         assert any("from" not in r for r in rules(name, 9000)), name
 
 
-@then("both forms admit ports 7800 and 57800 only from Keycloak's pods")
+@then("neither form admits ports 7800 and 57800")
 def cluster_ports():
     for name in ("keycloak-frozen.yaml", "keycloak-cluster.yaml"):
         for port in (7800, 57800):
-            assert [r["from"] for r in rules(name, port)] == [[{"podSelector": {"matchLabels": {"app": "keycloak"}}}]], name
+            assert rules(name, port) == [], name
+
+
+@then("each slot's Keycloak admits ports 7800 and 57800 only from its own slot's Keycloak, in both forms")
+def cluster_ports_per_slot():
+    docs = list(yaml.safe_load_all((ROOT / "k8s" / "admin" / "keycloak-slots.yaml").read_text()))
+    assert sorted(d["metadata"]["name"] for d in docs) == ["keycloak-cluster-a", "keycloak-cluster-b"]
+    for doc in docs:
+        slot = doc["metadata"]["name"][-1]
+        own = {"app": "keycloak", "sustenaut.eu/slot": slot}
+        assert doc["metadata"]["namespace"] == "auth" and doc["spec"]["podSelector"] == {"matchLabels": own}
+        (rule,) = doc["spec"]["ingress"]
+        assert rule["from"] == [{"podSelector": {"matchLabels": own}}]
+        assert sorted(p["port"] for p in rule["ports"]) == [7800, 57800]
+    # freeze.py swaps only NetworkPolicy keycloak, so these stay through a freeze.
+    assert all(d["metadata"]["name"] != freeze.POLICY for d in docs)
 
 
 @given("Service keycloak-admin selects no pod")
