@@ -9,11 +9,10 @@
 # Every other caller in the cluster is refused. The admin console's tunnel (Service
 # keycloak-admin's node port) is closed at the Service instead, since node-sourced traffic
 # passes NetworkPolicies: an admin window on the engine's /freezes page opens it for a while.
-# Keycloak's cluster ports admit only Keycloak pods of this namespace: Infinispan's data port
-# 7800 and its failure detection port 57800 (7800 + JGroups' fd offset 50000). Anything else
-# reaching them could join the cluster and read or change cached sessions and users. The
-# management port (9000, kubelet probes) stays open. A standby slot in another namespace cannot
-# join through this; it also gets its own cluster name (step 3).
+# Keycloak's cluster ports (Infinispan's data port 7800 and its failure detection port 57800) are
+# not admitted here: keycloak-slots.yaml admits them per slot, from that slot's own pods only, in
+# either form, so a seeded standby can never join the serving slot's cluster (step 4.4 review AU1).
+# The management port (9000, kubelet probes) stays open.
 # dev/freeze.py puts keycloak-frozen.yaml's spec on while frozen and this one back after.
 # An admin object: sustenaut-deploy's Role can't write NetworkPolicies, so the deploy walk
 # applies it (pubrules.json's k8s.manifests need).
@@ -50,10 +49,3 @@ spec:
               app: convergence-engine
       ports:
         - port: 8080
-    - from:
-        - podSelector:
-            matchLabels:
-              app: keycloak
-      ports:
-        - port: 7800
-        - port: 57800

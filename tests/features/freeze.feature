@@ -88,7 +88,8 @@ Feature: The admin freeze closes auth to changes and opens it again
     Then the frozen form admits port 8080 only from Traefik in kube-system and pods labelled sustenaut/role freezer
     And the everyday form admits port 8080 only from Traefik in kube-system, pods of auth labelled sustenaut/role admin or freezer, and the engine's pod in convergence
     And both forms admit port 9000 from anywhere
-    And both forms admit ports 7800 and 57800 only from Keycloak's pods
+    And neither form admits ports 7800 and 57800
+    And each slot's Keycloak admits ports 7800 and 57800 only from its own slot's Keycloak, in both forms
 
   Scenario: The admin tunnel's Service is closed as deployed
     When k8s/keycloak.yaml is read

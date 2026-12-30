@@ -162,6 +162,10 @@
       },
       {
         "type": "k8s.manifests",
+        "path": "k8s/admin/keycloak-slots.yaml"
+      },
+      {
+        "type": "k8s.manifests",
         "path": "k8s/admin/keycloak-cluster.yaml"
       },
       {

@@ -1,0 +1,51 @@
+# Keycloak's cluster ports, per slot (two-slot deploy, step 4.4 review AU1). Infinispan's data port
+# 7800 and its failure detection port 57800 (7800 + JGroups' fd offset 50000) admit only Keycloak
+# pods of the same slot: the two pods of a rolling deploy on one slot find each other, and a slot's
+# Keycloak never reaches the other slot's, even when a copy of the other's database (a switch's
+# seed) names its pods. Anything else reaching these ports could join a cluster and read or change
+# cached sessions and users. NetworkPolicy keycloak (keycloak-cluster.yaml, keycloak-frozen.yaml,
+# the forms dev/freeze.py swaps) admits neither port, and these two stay as they are through a
+# freeze: policies add up, so each slot's pods get exactly their own slot's cluster traffic.
+# Admin objects: sustenaut-deploy's Role can't write NetworkPolicies, so the deploy walk applies
+# them (pubrules.json's k8s.manifests need, listed before keycloak-cluster.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-cluster-a
+  namespace: auth
+spec:
+  podSelector:
+    matchLabels:
+      app: keycloak
+      sustenaut.eu/slot: a
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: keycloak
+              sustenaut.eu/slot: a
+      ports:
+        - port: 7800
+        - port: 57800
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-cluster-b
+  namespace: auth
+spec:
+  podSelector:
+    matchLabels:
+      app: keycloak
+      sustenaut.eu/slot: b
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: keycloak
+              sustenaut.eu/slot: b
+      ports:
+        - port: 7800
+        - port: 57800
