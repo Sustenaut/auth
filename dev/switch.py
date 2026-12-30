@@ -270,7 +270,10 @@ def judge(serving: Any, candidate: Any, version: str | None, seeded_ms: int | No
     for realm in REALMS:
         held = kids(before["jwks"].get(realm))
         if not held:  # unread keys are never "every key is there"
-            problems.append(f"realm {realm}'s JWKS on the serving slot holds no key id")
+            got = before["jwks"].get(realm)
+            shape = (f"{len(got.get('keys') or [])} key(s), fields {sorted(got)[:6]}" if isinstance(got, dict)
+                     else type(got).__name__)
+            problems.append(f"realm {realm}'s JWKS on the serving slot holds no key id ({shape})")
             continue
         missing = held - kids(after["jwks"].get(realm))
         if missing:
