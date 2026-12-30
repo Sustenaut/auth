@@ -196,9 +196,15 @@ def lacks_user(world):
     world["slots"]["b"].held["realms"]["family"]["users"] = []
 
 
-@given("the serving slot's JWKS of realm team holds no key")
+@given("the serving slot's JWKS of realm team is not a key set")
+def not_jwks(world):
+    world["slots"]["a"].held["jwks"]["team"] = {"error": "unknown_error"}
+
+
+@given("both slots' JWKS of realm team hold no key")
 def no_keys(world):
-    world["slots"]["a"].held["jwks"]["team"] = {}
+    for at in ("a", "b"):
+        world["slots"][at].held["jwks"]["team"] = {"keys": []}
 
 
 @given("the candidate's JWKS of realm sustenaut lacks a key id")

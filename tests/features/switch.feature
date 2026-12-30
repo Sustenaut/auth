@@ -99,6 +99,12 @@ Feature: The slot switch's own steps move one slot's objects and judge the candi
 
   Scenario: Signing keys that couldn't be read never count as all there
     Given both slots hold the same realms on Keycloak "26.8.2"
-    And the serving slot's JWKS of realm team holds no key
+    And the serving slot's JWKS of realm team is not a key set
     When the switch judges candidate b against serving a, version "26.8.2"
-    Then it says "verdict: failed: realm team's JWKS on the serving slot holds no key id"
+    Then it says "verdict: failed: realm team's JWKS on the serving slot could not be read"
+
+  Scenario: A realm that has signed nothing yet has no key to lose
+    Given both slots hold the same realms on Keycloak "26.8.2"
+    And both slots' JWKS of realm team hold no key
+    When the switch judges candidate b against serving a, version "26.8.2"
+    Then it says "verdict: passed"

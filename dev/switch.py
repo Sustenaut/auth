@@ -268,13 +268,14 @@ def judge(serving: Any, candidate: Any, version: str | None, seeded_ms: int | No
     if version and after["version"] != version:
         problems.append(f"the candidate runs Keycloak {after['version']}, not {version}")
     for realm in REALMS:
-        held = kids(before["jwks"].get(realm))
-        if not held:  # unread keys are never "every key is there"
-            got = before["jwks"].get(realm)
-            shape = (f"{len(got.get('keys') or [])} key(s), fields {sorted(got)[:6]}" if isinstance(got, dict)
-                     else type(got).__name__)
-            problems.append(f"realm {realm}'s JWKS on the serving slot holds no key id ({shape})")
+        got = before["jwks"].get(realm)
+        if not isinstance(got, dict) or not isinstance(got.get("keys"), list):
+            # unread keys are never "every key is there"; an empty list read properly is a realm
+            # that has signed nothing yet, so nothing can be missing from it
+            problems.append(f"realm {realm}'s JWKS on the serving slot could not be read "
+                            f"({type(got).__name__}{', fields ' + str(sorted(got)[:6]) if isinstance(got, dict) else ''})")
             continue
+        held = kids(got)
         missing = held - kids(after["jwks"].get(realm))
         if missing:
             problems.append(f"realm {realm}'s JWKS lacks {len(missing)} key id(s) the serving slot signs with")
