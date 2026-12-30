@@ -19,6 +19,7 @@ import switch  # noqa: E402
 
 NS = "/api/v1/namespaces/auth"
 APPS = "/apis/apps/v1/namespaces/auth"
+SEEDED = 1798624800000  # 2026-12-30T10:00:00Z
 SERVICE, CONFIGMAP = f"{NS}/services/keycloak", f"{NS}/configmaps/slot"
 
 
@@ -69,9 +70,11 @@ def realms(version_users: str = "") -> dict:
     for r in switch.REALMS:
         out[r] = {"settings": {"realm": r, "attributes": {"frontendUrl": "", switch.FLAG: "2026-12-30T10:00:00Z"}},
                   "users": [{"id": f"{r}-1", "username": "liis@example.org", "email": "liis@example.org",
+                             "createdTimestamp": SEEDED - 86_400_000, "attributes": {}, "realmRoles": ["member"],
                              "credentials": [{"id": f"{r}-c", "type": "webauthn",
                                               "credentialData": json.dumps({"counter": 4, "aaguid": "x"})}]}],
-                  "clients": [{"clientId": "console", "sessions": 2, "offlineSessions": 1}]}
+                  "clients": [{"clientId": "console", "sessions": 2, "offlineSessions": 1, "enabled": True}],
+                  "groups": [{"name": "team", "roleMappings": {"realmMappings": [{"name": "member"}]}}]}
     return out
 
 
@@ -193,9 +196,51 @@ def lacks_user(world):
     world["slots"]["b"].held["realms"]["family"]["users"] = []
 
 
+@given("the serving slot's JWKS of realm team holds no key")
+def no_keys(world):
+    world["slots"]["a"].held["jwks"]["team"] = {}
+
+
 @given("the candidate's JWKS of realm sustenaut lacks a key id")
 def lacks_kid(world):
     world["slots"]["b"].held["jwks"]["sustenaut"]["keys"].pop()
+
+
+@given("a person signed in to the serving slot for the first time after the seed")
+def first_sign_in(world):
+    world["slots"]["a"].held["realms"]["family"]["users"][0]["attributes"][switch.SIGNED_IN] = [str(SEEDED + 5)]
+
+
+@given("a wallet sign-in made an account on the serving slot after the seed")
+def new_account(world):
+    world["slots"]["a"].held["realms"]["family"]["users"].append(
+        {"id": "new", "username": "mari@example.org", "createdTimestamp": SEEDED + 60_000})
+
+
+@given("the candidate's realm family carries config-cli's import checksum anew")
+def checksum(world):
+    attributes = world["slots"]["a"].held["realms"]["family"]["settings"]["attributes"]
+    attributes["de.adorsys.keycloak.config.import-checksum-default"] = "old"
+    world["slots"]["b"].held["realms"]["family"]["settings"]["attributes"].pop(switch.FLAG)
+
+
+@given(parsers.parse("the candidate's {what} differs"))
+def differs(world, what):
+    family = world["slots"]["b"].held["realms"]["family"]
+    if what == "user's role":
+        family["users"][0]["realmRoles"] = []
+    elif what == "client":
+        family["clients"][0]["enabled"] = False
+    else:
+        family["groups"][0]["roleMappings"]["realmMappings"] = []
+
+
+@when(parsers.parse('the switch judges candidate {cand} against serving {serving}, version "{version}", '
+                    'seeded at "{at}"'))
+def judge_seeded(world, cand, serving, version, at):
+    from datetime import datetime
+    run(world, switch.judge, world["slots"][serving], world["slots"][cand], version,
+        int(datetime.fromisoformat(at).timestamp() * 1000))
 
 
 @when(parsers.parse('the switch judges candidate {cand} against serving {serving}, version "{version}"'))

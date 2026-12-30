@@ -57,6 +57,26 @@ Feature: The slot switch's own steps move one slot's objects and judge the candi
     When the switch judges candidate b against serving a, version "26.8.2"
     Then it says "verdict: passed"
 
+  Scenario: A first sign-in and a new account after the seed pass, and the account is counted as lost
+    Given both slots hold the same realms on Keycloak "26.8.2"
+    And a person signed in to the serving slot for the first time after the seed
+    And a wallet sign-in made an account on the serving slot after the seed
+    And the candidate's realm family carries config-cli's import checksum anew
+    When the switch judges candidate b against serving a, version "26.8.2", seeded at "2026-12-30T10:00:00Z"
+    Then it says "lost: 1 account(s) made on the serving slot since the seed" and "verdict: passed"
+
+  Scenario Outline: A changed role, client or group fails the switch
+    Given both slots hold the same realms on Keycloak "26.8.2"
+    And the candidate's <what> differs
+    When the switch judges candidate b against serving a, version "26.8.2", seeded at "2026-12-30T10:00:00Z"
+    Then it says "verdict: failed: 1 vanished or changed"
+
+    Examples:
+      | what           |
+      | user's role    |
+      | client         |
+      | group          |
+
   Scenario: A user gone from the candidate fails, without naming the person
     Given both slots hold the same realms on Keycloak "26.8.2"
     And the candidate lacks a user of realm family
@@ -70,3 +90,9 @@ Feature: The slot switch's own steps move one slot's objects and judge the candi
     And the candidate's JWKS of realm sustenaut lacks a key id
     When the switch judges candidate b against serving a, version "26.9.0"
     Then it says "verdict: failed: the candidate runs Keycloak 26.8.2, not 26.9.0; realm sustenaut's JWKS lacks 1 key id(s) the serving slot signs with"
+
+  Scenario: Signing keys that couldn't be read never count as all there
+    Given both slots hold the same realms on Keycloak "26.8.2"
+    And the serving slot's JWKS of realm team holds no key
+    When the switch judges candidate b against serving a, version "26.8.2"
+    Then it says "verdict: failed: realm team's JWKS on the serving slot holds no key id"
