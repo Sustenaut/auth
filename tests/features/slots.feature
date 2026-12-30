@@ -11,7 +11,17 @@ Feature: Two slots of Keycloak, the standby at 0 replicas
     And Services keycloak-a and keycloak-b each select one slot's Keycloak pods
     And only Service keycloak, keycloak-a, keycloak-b and keycloak-admin select Keycloak pods
     And no pod of postgres-b is selected by Service postgres
-    And the manifests' dump reads PostgreSQL through PGHOST, postgres by default
+    And the nightly dump picks its PostgreSQL from ConfigMap slot when it runs
+
+  Scenario Outline: The nightly dump follows a switch without a deploy
+    When the nightly dump runs while ConfigMap slot names <active>
+    Then it dumps PostgreSQL <database>
+
+    Examples:
+      | active | database   |
+      | a      | postgres   |
+      | b      | postgres-b |
+      | c      | (none)     |
 
   Scenario: Slot b is slot a's Keycloak at 0 replicas, on its own database
     When the manifests in k8s/ are read
@@ -25,13 +35,12 @@ Feature: Two slots of Keycloak, the standby at 0 replicas
 
   Rule: Release-state's AUTH_ACTIVE_SLOT decides which slot serves, and a deploy never switches it
     auth.yml renders the declared slot (dev/active_slot.py render) into Service keycloak's selector,
-    the nightly dump's PostgreSQL, ConfigMap slot and the slots' replicas, and reads the live Service keycloak before it applies
+    ConfigMap slot and the slots' replicas, and reads the live Service keycloak before it applies
     anything (dev/active_slot.py check, step 3 review R1).
 
-    Scenario Outline: The declared slot is rendered into Service keycloak and the nightly dump
+    Scenario Outline: The declared slot is rendered into Service keycloak and ConfigMap slot
       When the manifests are rendered for slot <slot>
       Then Service keycloak selects only Keycloak pods of slot <slot>
-      And the nightly dump reads PostgreSQL <database>
       And ConfigMap slot names slot <slot>
       And slot <slot>'s Keycloak and PostgreSQL run 1 replica each, and the other slot's 0
       And every rendered patch names an object the manifests in k8s/ hold

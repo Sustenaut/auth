@@ -33,18 +33,28 @@ spec:
             - name: google-credential
               configMap:
                 name: google-credential
+            - name: slot
+              configMap:
+                name: slot
           initContainers:
             - name: dump
               image: docker.io/library/postgres:16.14
               command:
                 - sh
                 - -c
-                - pg_dump -U keycloak -d keycloak -Fc -f "/dump/keycloak-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                # The active slot's PostgreSQL, read from ConfigMap slot when the dump runs: a slot
+                # switch (two-slot deploy, step 4) flips that ConfigMap and deploys nothing, so a
+                # host rendered at deploy time would go on dumping the old, frozen slot.
+                - |
+                  active=$(tr -d '[:space:]' < /etc/pgbackup-slot/active) || exit 1
+                  case "$active" in
+                    a) export PGHOST=postgres ;;
+                    b) export PGHOST=postgres-b ;;
+                    *) echo "ConfigMap slot names no slot ($active): nothing dumped" >&2; exit 1 ;;
+                  esac
+                  echo "dumping slot $active ($PGHOST)"
+                  pg_dump -U keycloak -d keycloak -Fc -f "/dump/keycloak-$(date -u +%Y%m%dT%H%M%SZ).dump"
               env:
-                # The active slot's PostgreSQL: postgres here; auth.yml renders AUTH_ACTIVE_SLOT's
-                # (dev/active_slot.py).
-                - name: PGHOST
-                  value: postgres
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:
@@ -53,6 +63,9 @@ spec:
               volumeMounts:
                 - name: dump
                   mountPath: /dump
+                - name: slot
+                  mountPath: /etc/pgbackup-slot
+                  readOnly: true
           containers:
             - name: upload
               image: gcr.io/google.com/cloudsdktool/google-cloud-cli:587.0.0-slim
