@@ -37,18 +37,18 @@
     "providers": [
       {
         "distribution": "pubdeploy",
-        "wheel": "https://github.com/Sustenaut/pubdeploy/releases/download/v0.20.5/pubdeploy-0.20.5-py3-none-any.whl",
-        "sha256": "8d8ca6dca07f623073fe572a3ff1959418d8c05884cc5958232b4f86dac0060f"
+        "wheel": "https://github.com/Sustenaut/pubdeploy/releases/download/v0.23.0/pubdeploy-0.23.0-py3-none-any.whl",
+        "sha256": "4627ad408b2b68d0936a1be6ffb829a100dd2d4f40d5012221175b0698de400e"
       },
       {
         "distribution": "pubsec",
-        "wheel": "https://github.com/Sustenaut/pubsec/releases/download/v0.9.1/pubsec-0.9.1-py3-none-any.whl",
-        "sha256": "c299a472994c285224ad76cbd9a9e0ab6ded48e9e95a6b982d0c4059354b08c7"
+        "wheel": "https://github.com/Sustenaut/pubsec/releases/download/v0.10.0/pubsec-0.10.0-py3-none-any.whl",
+        "sha256": "622f93e605b88d0851d271941de9ea5fcc650793e5c3ec3f06ed5b8424ab6bfe"
       },
       {
         "distribution": "pg-backup",
-        "wheel": "https://github.com/Sustenaut/pg-backup/releases/download/v0.5.2/pg_backup-0.5.2-py3-none-any.whl",
-        "sha256": "5ff71c680db0b4df7736572ebac38009279f75999b6336842a0dc7234484bdca"
+        "wheel": "https://github.com/Sustenaut/pg-backup/releases/download/v0.5.3/pg_backup-0.5.3-py3-none-any.whl",
+        "sha256": "4371d6ab5cc4a16ae864e748c89d9d7cbf457ac70160ebf66a3255aa3b5f3ec6"
       }
     ],
     "needs": [

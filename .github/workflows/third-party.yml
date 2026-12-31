@@ -11,4 +11,4 @@ permissions:
 
 jobs:
   report:
-    uses: Sustenaut/pubfleet/.github/workflows/third-party.yml@8447262ffee341deffa791f463964953f9ef6d30 # v0.16.0
+    uses: Sustenaut/pubfleet/.github/workflows/third-party.yml@55504b1eb5174e54577b4c381c52867e3624344b # v0.19.1
